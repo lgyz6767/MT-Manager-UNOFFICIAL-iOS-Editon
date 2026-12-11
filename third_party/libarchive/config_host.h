@@ -1,0 +1,46 @@
+#ifndef __LIBARCHIVE_CONFIG_H_INCLUDED
+#define __LIBARCHIVE_CONFIG_H_INCLUDED 1
+#define HAVE_SYS_TYPES_H 1
+#define HAVE_SYS_STAT_H 1
+#define HAVE_STDLIB_H 1
+#define HAVE_STRING_H 1
+#define HAVE_STDINT_H 1
+#define HAVE_INTTYPES_H 1
+#define HAVE_UNISTD_H 1
+#define HAVE_ERRNO_H 1
+#define HAVE_FCNTL_H 1
+#define HAVE_TIME_H 1
+#define HAVE_CTYPE_H 1
+#define HAVE_LIMITS_H 1
+#define HAVE_WCHAR_H 1
+#define HAVE_SYS_TIME_H 1
+#define HAVE_LOCALE_H 1
+#define HAVE_ZLIB_H 1
+#define HAVE_BZLIB_H 1
+#define HAVE_LZMA_H 1
+#define HAVE_WCSLEN 1
+#define HAVE_WCWIDTH 1
+#define HAVE_MBRTOWC 1
+#define HAVE_WCRTOMB 1
+#define HAVE_WCTOMB 1
+#define ARCHIVE_HAS_CTIME 1
+#define ARCHIVE_HAS_BIRTHTIME 1
+#define HAVE_FCNTL 1
+#define HAVE_FSTAT 1
+#define HAVE_LSTAT 1
+#define HAVE_READLINK 1
+#define HAVE_SYMLINK 1
+#define HAVE_UTIME 1
+#define HAVE_WORKING_STRPTIME 1
+#define HAVE_FUTIMES 1
+#define HAVE_FUTIMESAT 1
+
+#endif
+
+#define HAVE_FORK 1
+
+#define HAVE_VFORK 1
+
+#define HAVE_PIPE 1
+
+#define HAVE_WAITPID 1

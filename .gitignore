@@ -1,0 +1,25 @@
+# Theos
+.theos/
+packages/
+*.deb
+*.ipa
+*.dylib
+*.o
+*.a
+
+# 第三方库编译中间产物
+third_party/*/obj/
+third_party/*/wobj/
+third_party/7z/*.o
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Xcode / 临时产物
+build/
+DerivedData/
+*.xcuserstate
+/tmp/

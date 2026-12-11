@@ -1,0 +1,15 @@
+{
+  "framework": "v2.0.0",
+  "id": "com.lgyz.mtext.game2048",
+  "name": "2048 小游戏",
+  "version": "1.0.0",
+  "author": "lgyz",
+  "description": "棋盘滑一滑，合并到 2048。附源码，可当扩展开发的完整示例。",
+  "dylib": "MT2048Ext.dylib",
+  "sidebar": {
+    "category": "游戏",
+    "items": [
+      { "id": "game", "title": "2048", "icon": "square.grid.3x3.fill" }
+    ]
+  }
+}

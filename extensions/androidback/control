@@ -1,0 +1,10 @@
+Package: com.local.androidback
+Name: AndroidBack（安卓波浪返回 · MT 联动版）
+Depends: mobilesubstrate (>= 0.9.5000) | com.opa334.ellekit
+Version: 1.1.7-1
+Architecture: iphoneos-arm64
+Description: 安卓风格边缘返回。1.1.6 起支持 MT 管理器联动（手势与波浪由插件负责，在 com.lgyz.mtfile 内把返回动作交给 App：目录返回上级、侧栏/面板/设置收起、编辑器未保存询问）。1.1.7 恢复「设置」App 内的 AndroidBack 设置面板。保留多策略返回、波浪指示器、AltList 黑白名单与 8 语言。
+Maintainer: lgyz6767
+Author: lgyz6767
+Section: Tweaks
+Tag: purpose::extension

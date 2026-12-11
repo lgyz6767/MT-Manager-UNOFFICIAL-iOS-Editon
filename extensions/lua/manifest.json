@@ -1,0 +1,30 @@
+{
+  "framework": "v2.1.0",
+  "id": "com.lgyz.mtext.lua",
+  "name": "Lua 脚本",
+  "version": "1.0.0",
+  "author": "lgyz",
+  "description": "内置 Lua 5.4.7 解释器：写脚本直接跑，print 输出到面板，host.shell 可调宿主终端；接管 .lua 文件的编辑器。",
+  "dylib": "MTLuaExt.dylib",
+  "iconImage": "icon.png",
+  "capabilities": [
+    "terminal"
+  ],
+  "editors": [
+    {
+      "format": "lua",
+      "name": "Lua 编辑器",
+      "icon": "chevron.left.forwardslash.chevron.right"
+    }
+  ],
+  "sidebar": {
+    "category": "开发工具",
+    "items": [
+      {
+        "id": "scripts",
+        "title": "Lua 脚本",
+        "icon": "chevron.left.forwardslash.chevron.right"
+      }
+    ]
+  }
+}

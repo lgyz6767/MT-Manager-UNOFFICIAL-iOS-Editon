@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# 构建单个变体并打包
+#
+#   ./scripts/build_variant.sh rootless     # deb  iphoneos-arm64
+#   ./scripts/build_variant.sh roothide     # deb  iphoneos-arm64e
+#   ./scripts/build_variant.sh rootful      # deb  iphoneos-arm (arm64, iOS 12+)
+#   ./scripts/build_variant.sh trollstore   # ipa
+#   ./scripts/build_variant.sh wq           # ipa
+#   ./scripts/build_variant.sh sandbox      # ipa
+#
+# 环境变量：THEOS（必填）、SDK、IOS_MIN、LDI、OUTDIR
+set -euo pipefail
+
+VARIANT="${1:?用法: $0 <rootless|roothide|rootful|trollstore|wq|sandbox>}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+: "${THEOS:?请先 export THEOS=<theos 路径>}"
+pick_sdk() {
+  if [ -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+    echo "$THEOS/sdks/iPhoneOS16.5.sdk"
+  else
+    ls -d "$THEOS"/sdks/iPhoneOS*.sdk 2>/dev/null | sort -V | tail -1
+  fi
+}
+SDK="${SDK:-$(pick_sdk)}"
+IOS_MIN="${IOS_MIN:-15.0}"
+[ "$VARIANT" = "rootful" ] && IOS_MIN="${ROOTFUL_MIN:-12.0}"
+OUTDIR="${OUTDIR:-$ROOT/packages}"
+LDI="${LDI:-}"
+if [ -z "$LDI" ]; then
+  for c in "$THEOS/toolchain/linux/iphone/bin/ldid" "$THEOS/bin/ldid" "$(command -v ldid || true)"; do
+    [ -n "$c" ] && [ -x "$c" ] && LDI="$c" && break
+  done
+fi
+: "${LDI:?找不到 ldid，请设置 LDI=<ldid 路径>}"
+CC="${CC_IOS:-$THEOS/toolchain/linux/iphone/bin/clang}"
+
+VER=$(awk '/^Version:/{print $2}' control)
+PKG=$(awk '/^Package:/{print $2}' control)
+NAME=$(awk '/^Name:/{print $0}' control | sed 's/^Name:[[:space:]]*//')
+
+mkdir -p "$OUTDIR"
+
+case "$VARIANT" in
+  rootless)    ARCH=arm64;  SCHEME=rootless; JB=rootless;    FORM=deb;  DEBARCH=iphoneos-arm64;  DEST=var/jb/Applications ;;
+  roothide)    ARCH=arm64e; SCHEME=roothide; JB=roothide;    FORM=deb;  DEBARCH=iphoneos-arm64e; DEST=Applications ;;
+  rootful)     ARCH=arm64;  SCHEME="";  JB=rootful;     FORM=deb;  DEBARCH=iphoneos-arm;    DEST=Applications ;;
+  trollstore)  ARCH=arm64;  SCHEME=rootless; JB=trollstore;  FORM=ipa ;;
+  wq)          ARCH=arm64;  SCHEME=rootless; JB=wq;          FORM=ipa ;;
+  sandbox)     ARCH=arm64;  SCHEME=rootless; JB=sandbox;     FORM=ipa ;;
+  *) echo "未知变体: $VARIANT" >&2; exit 1 ;;
+esac
+
+WQ_FLAG=0
+[ "$JB" = "wq" ] && WQ_FLAG=1
+
+echo "==> $VARIANT ($ARCH / $SCHEME)"
+make clean ARCHS="$ARCH" >/dev/null 2>&1 || true
+SCHEME_ARG=()
+[ -n "$SCHEME" ] && SCHEME_ARG=(SCHEME="$SCHEME")
+make ARCHS="$ARCH" JB_KIND="$JB" IOS_MIN="$IOS_MIN" "${SCHEME_ARG[@]}" QW_BUILD="$WQ_FLAG" \
+  -j"$(nproc)" > "/tmp/build_${VARIANT}.log" 2>&1 \
+  || { tail -40 "/tmp/build_${VARIANT}.log"; exit 1; }
+
+BIN=$(find .theos/obj/debug -maxdepth 3 -type f -name MTFile | head -1)
+[ -n "$BIN" ] || { echo "没找到编译产物" >&2; exit 1; }
+
+ENT=ent.plist
+[ "$JB" = "wq" ] && ENT=ent_wq.plist
+cp "$BIN" "/tmp/MTFile_${VARIANT}"
+"$LDI" -S"$ROOT/$ENT" "/tmp/MTFile_${VARIANT}"
+chmod 755 "/tmp/MTFile_${VARIANT}"
+
+stage_app() {
+  local out="$1" bin="$2"
+  rm -rf "$out"
+  mkdir -p "$out"
+  cp -R layout/Applications/MTFile.app/. "$out/"
+  cp "$bin" "$out/MTFile"
+  chmod 755 "$out/MTFile"
+  rm -rf "$out/PlugIns"     # 分享扩展没有预编译二进制，留着会让安装器报错
+}
+
+# root 提权助手：rootless / roothide 的 deb 才会装
+build_helpers() {
+  local kind="$1"
+  "$CC" -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" -O2 \
+      -Wl,-platform_version,ios,${IOS_MIN},${IOS_MIN} mtroothelper.c mtfsops.c \
+      -o "/tmp/mtroothelper_${kind}" > "/tmp/roothelper_${kind}.log" 2>&1 \
+      || { tail -20 "/tmp/roothelper_${kind}.log"; exit 1; }
+  "$CC" -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" -O2 \
+      -Wl,-platform_version,ios,${IOS_MIN},${IOS_MIN} mtrootd.c mtfsops.c \
+      -o "/tmp/mtrootd_${kind}" > "/tmp/rootd_${kind}.log" 2>&1 \
+      || { tail -20 "/tmp/rootd_${kind}.log"; exit 1; }
+  "$LDI" -S"$ROOT/ent_root.plist" "/tmp/mtroothelper_${kind}"
+  "$LDI" -S"$ROOT/ent_root.plist" "/tmp/mtrootd_${kind}"
+  chmod 755 "/tmp/mtroothelper_${kind}" "/tmp/mtrootd_${kind}"
+}
+
+if [ "$FORM" = "deb" ]; then
+  STAGE="/tmp/stage_${VARIANT}"
+  stage_app "$STAGE" "/tmp/MTFile_${VARIANT}"
+
+  if [ "$VARIANT" = "rootless" ] || [ "$VARIANT" = "roothide" ]; then
+    build_helpers "$VARIANT"
+  fi
+
+  PKGDIR="/tmp/pkg_${VARIANT}"
+  rm -rf "$PKGDIR"
+  mkdir -p "$PKGDIR/DEBIAN" "$PKGDIR/$DEST"
+  cp -R "$STAGE" "$PKGDIR/$DEST/MTFile.app"
+
+  cat > "$PKGDIR/DEBIAN/control" <<CTL
+Package: $PKG
+Name: $NAME
+Version: $VER
+Architecture: $DEBARCH
+Description: 双栏深色文件管理器，交互参考 MT 管理器。
+Depends: firmware (>= ${IOS_MIN}), dpkg
+Maintainer: lgyz
+Author: lgyz
+Section: Applications
+CTL
+
+  if [ -f "/tmp/mtroothelper_${VARIANT}" ]; then
+    case "$VARIANT" in
+      rootless) BINPREFIX="/var/jb" ;;
+      roothide) BINPREFIX="" ;;
+    esac
+    mkdir -p "$PKGDIR$BINPREFIX/usr/bin" "$PKGDIR$BINPREFIX/usr/libexec" \
+             "$PKGDIR$BINPREFIX/Library/LaunchDaemons"
+    cp "/tmp/mtroothelper_${VARIANT}" "$PKGDIR$BINPREFIX/usr/bin/mtroothelper"
+    cp "/tmp/mtrootd_${VARIANT}" "$PKGDIR$BINPREFIX/usr/libexec/mtrootd"
+    chmod 4755 "$PKGDIR$BINPREFIX/usr/bin/mtroothelper"
+    chmod 755 "$PKGDIR$BINPREFIX/usr/libexec/mtrootd"
+
+    cat > "$PKGDIR$BINPREFIX/Library/LaunchDaemons/com.lgyz.mtfile.rootd.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.lgyz.mtfile.rootd</string>
+    <key>ProgramArguments</key>
+    <array><string>$BINPREFIX/usr/libexec/mtrootd</string></array>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>UserName</key><string>root</string>
+    <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
+PLIST
+
+    cat > "$PKGDIR/DEBIAN/postinst" <<'PI'
+#!/bin/bash
+# rootless 的 uicache 在 /var/jb/usr/bin，roothide 在 jbroot 里，都不一定在 PATH 中
+UIC=""
+for c in /var/jb/usr/bin/uicache /usr/bin/uicache /var/jb/usr/bin/uicache_roothide; do
+  [ -x "$c" ] && UIC="$c" && break
+done
+# chown 会清掉 setuid 位，顺序不能反
+chown 0:0 /var/jb/usr/bin/mtroothelper 2>/dev/null
+chown 0:0 /usr/bin/mtroothelper 2>/dev/null
+chmod 4755 /var/jb/usr/bin/mtroothelper 2>/dev/null
+chmod 4755 /usr/bin/mtroothelper 2>/dev/null
+chmod 755 /var/jb/usr/libexec/mtrootd 2>/dev/null
+chmod 755 /usr/libexec/mtrootd 2>/dev/null
+for PL in /var/jb/Library/LaunchDaemons/com.lgyz.mtfile.rootd.plist /Library/LaunchDaemons/com.lgyz.mtfile.rootd.plist; do
+  [ -f "$PL" ] || continue
+  launchctl bootout system/com.lgyz.mtfile.rootd >/dev/null 2>&1
+  launchctl bootstrap system "$PL" >/dev/null 2>&1 || launchctl load -w "$PL" >/dev/null 2>&1
+done
+chmod 755 /var/jb/Applications/MTFile.app/MTFile 2>/dev/null
+chmod 755 /Applications/MTFile.app/MTFile 2>/dev/null
+[ -n "$UIC" ] && "$UIC" -a >/dev/null 2>&1
+exit 0
+PI
+    chmod 755 "$PKGDIR/DEBIAN/postinst"
+  fi
+
+  OUT="$OUTDIR/MTFile_${VER}_${VARIANT}_${DEBARCH}.deb"
+  dpkg-deb -Zgzip --root-owner-group -b "$PKGDIR" "$OUT" >/dev/null
+  echo "==> $OUT"
+
+else
+  case "$VARIANT" in
+    trollstore) BUNDLE_ID="com.lgyz.mtfile.trollstore"; DISPLAY_NAME="MT 管理器" ;;
+    wq)         BUNDLE_ID="com.lgyz.wqfiles";           DISPLAY_NAME="WQ 文件" ;;
+    sandbox)    BUNDLE_ID="com.lgyz.mtfile.sandbox";    DISPLAY_NAME="MT 管理器（沙盒版）" ;;
+  esac
+
+  IPADIR="/tmp/ipa_${VARIANT}"
+  rm -rf "$IPADIR"
+  mkdir -p "$IPADIR/Payload"
+  stage_app "$IPADIR/Payload/MTFile.app" "/tmp/MTFile_${VARIANT}"
+
+  python3 - "$IPADIR/Payload/MTFile.app/Info.plist" "$BUNDLE_ID" "$DISPLAY_NAME" <<'PY'
+import plistlib, sys
+path, bundle_id, name = sys.argv[1:4]
+d = plistlib.load(open(path, 'rb'))
+d['CFBundleIdentifier'] = bundle_id
+d['CFBundleDisplayName'] = name
+plistlib.dump(d, open(path, 'wb'))
+PY
+
+  OUT="$OUTDIR/MTFile_${VER}_${VARIANT}.ipa"
+  (cd "$IPADIR" && zip -qry "$OUT" Payload)
+  echo "==> $OUT"
+fi

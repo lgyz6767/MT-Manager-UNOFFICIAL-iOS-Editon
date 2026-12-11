@@ -1,0 +1,9 @@
+Package: com.lgyz.mtfile
+Name: MT 管理器
+Version: 1.2.0-36
+Architecture: iphoneos-arm64
+Description: 双栏深色文件管理器，交互参考 MT 管理器。内置压缩包引擎（zip/7z/rar/tar/gz/bz2/xz 预览与解压）、压缩面板、后台任务、下拉刷新、IPA 工具。
+Depends: firmware (>= 15.0), dpkg
+Maintainer: lgyz
+Author: lgyz
+Section: Applications

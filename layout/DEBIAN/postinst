@@ -1,0 +1,8 @@
+#!/bin/bash
+# MT 管理器 postinst：全量刷新注册，确保分享扩展出现在分享面板
+if [ -x /var/jb/usr/bin/uicache ]; then
+    /var/jb/usr/bin/uicache -a 2>/dev/null || /var/jb/usr/bin/uicache -p /var/jb/Applications/MTFile.app 2>/dev/null
+elif [ -x /usr/bin/uicache ]; then
+    /usr/bin/uicache -a 2>/dev/null || /usr/bin/uicache -p /var/jb/Applications/MTFile.app 2>/dev/null
+fi
+exit 0

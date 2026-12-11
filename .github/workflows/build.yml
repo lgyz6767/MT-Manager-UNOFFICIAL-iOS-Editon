@@ -1,0 +1,86 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: rootless
+            arch: arm64
+            artifact: deb
+          - variant: roothide
+            arch: arm64e
+            artifact: deb
+          - variant: rootful
+            arch: arm64
+            artifact: deb
+          - variant: trollstore
+            arch: arm64
+            artifact: ipa
+          - variant: wq
+            arch: arm64
+            artifact: ipa
+          - variant: sandbox
+            arch: arm64
+            artifact: ipa
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            curl git make unzip zip dpkg-dev python3 libssl-dev libz-dev \
+            libbz2-dev liblzma-dev
+
+      - name: 安装 Theos
+        run: |
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          grep -q THEOS "$HOME/.bashrc" || echo 'export THEOS=$HOME/theos' >> "$HOME/.bashrc"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: 缓存第三方库
+        uses: actions/cache@v4
+        with:
+          path: third_party/*/obj/third_party/*/wobj
+          key: thirdparty-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/*_sources.txt', 'scripts/build_thirdparty.sh') }}
+
+      - name: 编译第三方库（${{ matrix.arch }}）
+        run: |
+          export THEOS="$HOME/theos"
+          ./scripts/build_thirdparty.sh ${{ matrix.arch }}
+
+      - name: 编译 ${{ matrix.variant }}
+        run: |
+          export THEOS="$HOME/theos"
+          ./scripts/build_variant.sh ${{ matrix.variant }}
+
+      - name: 校验产物
+        run: |
+          set -e
+          ls -lh packages/
+          test -n "$(ls packages/*${{ matrix.variant }}* 2>/dev/null)"
+          if [ "${{ matrix.artifact }}" = "deb" ]; then
+            dpkg-deb -I packages/*${{ matrix.variant }}*.deb
+          else
+            unzip -l packages/*${{ matrix.variant }}.ipa | head -20
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTFile-${{ matrix.variant }}-${{ matrix.arch }}
+          path: |
+            packages/*${{ matrix.variant }}*
+          if-no-files-found: error
+          retention-days: 30
