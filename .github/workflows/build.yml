@@ -41,14 +41,27 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            curl git make unzip zip dpkg-dev python3 libssl-dev libz-dev \
-            libbz2-dev liblzma-dev
+            curl git make unzip zip dpkg-dev python3 xz-utils \
+            libssl-dev zlib1g-dev libbz2-dev liblzma-dev
 
       - name: 安装 Theos
         run: |
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
-          grep -q THEOS "$HOME/.bashrc" || echo 'export THEOS=$HOME/theos' >> "$HOME/.bashrc"
-          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          set -e
+          export THEOS="$HOME/theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          if [ ! -d "$THEOS/makefiles" ]; then
+            git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          fi
+          mkdir -p "$THEOS/toolchain"
+          if [ ! -x "$THEOS/toolchain/linux/iphone/bin/clang" ]; then
+            curl -sL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-$(uname -m).tar.xz" \
+              | tar -xJ -C "$THEOS/toolchain/"
+          fi
+          if ! ls "$THEOS"/sdks/iPhoneOS*.sdk >/dev/null 2>&1; then
+            "$THEOS/bin/install-sdk" latest
+          fi
+          "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -1
+          ls "$THEOS"/sdks
 
       - name: 缓存第三方库
         uses: actions/cache@v4
