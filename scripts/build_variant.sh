@@ -44,7 +44,7 @@ mkdir -p "$OUTDIR"
 
 case "$VARIANT" in
   rootless)    ARCH=arm64;  SCHEME=rootless; JB=rootless;    FORM=deb;  DEBARCH=iphoneos-arm64;  DEST=var/jb/Applications ;;
-  roothide)    ARCH=arm64e; SCHEME=roothide; JB=roothide;    FORM=deb;  DEBARCH=iphoneos-arm64e; DEST=Applications ;;
+  roothide)    ARCH=arm64e; SCHEME="";       JB=roothide;    FORM=deb;  DEBARCH=iphoneos-arm64e; DEST=Applications ;;
   rootful)     ARCH=arm64;  SCHEME="";  JB=rootful;     FORM=deb;  DEBARCH=iphoneos-arm;    DEST=Applications ;;
   trollstore)  ARCH=arm64;  SCHEME=rootless; JB=trollstore;  FORM=ipa ;;
   wq)          ARCH=arm64;  SCHEME=rootless; JB=wq;          FORM=ipa ;;
