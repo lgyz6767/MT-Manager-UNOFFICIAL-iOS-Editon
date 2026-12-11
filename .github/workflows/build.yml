@@ -44,11 +44,20 @@ jobs:
             curl git make unzip zip dpkg-dev python3 xz-utils \
             libssl-dev zlib1g-dev libbz2-dev liblzma-dev
 
+      - name: 缓存 Theos
+        id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/theos
+          key: theos-linux-v1
+
       - name: 安装 Theos
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           export THEOS="$HOME/theos"
-          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           if [ ! -d "$THEOS/makefiles" ]; then
             git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
           fi
@@ -58,9 +67,22 @@ jobs:
               | tar -xJ -C "$THEOS/toolchain/"
           fi
           if ! ls "$THEOS"/sdks/iPhoneOS*.sdk >/dev/null 2>&1; then
-            "$THEOS/bin/install-sdk" latest
+            # 共享 runner 的出口 IP 常被 GitHub API 限流，失败就退避重试
+            ok=0
+            for i in 1 2 3 4; do
+              if "$THEOS/bin/install-sdk" latest; then ok=1; break; fi
+              echo "install-sdk 第 $i 次失败，${i}0 秒后重试"
+              sleep $((i * 15))
+            done
+            [ "$ok" = 1 ] || { echo "SDK 下载失败" >&2; exit 1; }
           fi
           "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -1
+
+      - name: 检查 Theos
+        run: |
+          export THEOS="$HOME/theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang"
           ls "$THEOS"/sdks
 
       - name: 缓存第三方库
