@@ -188,6 +188,14 @@ jobs:
           python3 scripts/publish_to_repo.py source/repo \
             dist/*_rootless_*.deb dist/*_roothide_*.deb dist/*_rootful_*.deb
 
+          # ipa 也放进源仓库，给 TrollStore / 漏洞工具一个固定下载地址
+          VER=$(awk '/^Version:/{print $2}' control)
+          mkdir -p source/repo/ipa/trollstore source/repo/ipa/ordinary
+          cp dist/*_trollstore.ipa "source/repo/ipa/trollstore/MTFile_${VER}_TrollStore.ipa"
+          cp dist/*_wq.ipa          "source/repo/ipa/ordinary/MTFile_${VER}_WQFile.ipa"
+          cp dist/*_sandbox.ipa     "source/repo/ipa/ordinary/MTFile_${VER}_Sandbox.ipa"
+          ls -lh source/repo/ipa/trollstore source/repo/ipa/ordinary | tail -8
+
       - name: 推送到源仓库
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
