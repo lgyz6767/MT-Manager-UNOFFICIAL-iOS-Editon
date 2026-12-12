@@ -64,7 +64,7 @@ static void MTBackHandoffCallback(CFNotificationCenterRef center, void *observer
     dispatch_async(dispatch_get_main_queue(), ^{ [vc performSwipeBack]; });
 }
 
-@interface MTFileViewController () <MTFilePaneViewDelegate, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate, QLPreviewControllerDataSource, UIDocumentPickerDelegate, MTTutorialHost> {
+@interface MTFileViewController () <MTFilePaneViewDelegate, UITableViewDataSource, UITableViewDelegate, UIGestureRecognizerDelegate, QLPreviewControllerDataSource, UIDocumentPickerDelegate, MTTutorialHost, UITextViewDelegate> {
     UIView *_bookmarkPanel;
     UIButton *_bookmarkMask;
     UISegmentedControl *_bookmarkSeg;
@@ -975,6 +975,14 @@ static UIColor *MTColorDimmed(UIColor *c, CGFloat alpha) {
 }
 
 - (void)showInfoPanelTitle:(NSString *)title body:(NSString *)body showSileo:(BOOL)showSileo {
+    NSMutableAttributedString *ab = [[NSMutableAttributedString alloc] initWithString:body ?: @""];
+    [ab addAttributes:@{NSForegroundColorAttributeName: [MTTheme textDim],
+                        NSFontAttributeName: [UIFont systemFontOfSize:13]}
+                range:NSMakeRange(0, ab.length)];
+    [self showInfoPanelTitle:title attributedBody:ab showSileo:showSileo];
+}
+
+- (void)showInfoPanelTitle:(NSString *)title attributedBody:(NSAttributedString *)body showSileo:(BOOL)showSileo {
     UIWindow *win = self.view.window;
     UIView *mask = [[UIView alloc] initWithFrame:win.bounds];
     mask.tag = 9910;
@@ -1099,9 +1107,14 @@ static UIColor *MTColorDimmed(UIColor *c, CGFloat alpha) {
     tv.backgroundColor = [UIColor clearColor];
     tv.textColor = [MTTheme textDim];
     tv.font = [UIFont systemFontOfSize:13];
-    tv.text = body;
+    tv.attributedText = body;
     tv.textContainerInset = UIEdgeInsetsMake(8, 8, 8, 8);
     tv.dataDetectorTypes = UIDataDetectorTypeLink;   // 正文里的链接点一下直接进 Safari
+    // 正文里的路径不交给 dataDetector：自己接管，点了在 App 内跳目录
+    UITapGestureRecognizer *pathTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(infoPanelTextTapped:)];
+    pathTap.cancelsTouchesInView = NO;
+    pathTap.delegate = self;
+    [tv addGestureRecognizer:pathTap];
     [card addSubview:tv];
 
     if (showSileo) {
@@ -1500,9 +1513,21 @@ static NSInteger MTMaxBuildInVersions(NSArray *versions) {
                       "捐赠用于：开发者账号续费、测试设备、以及偶尔的服务器开销。\n"
                       "金额随意，一杯奶茶也算支持。\n\n"
                       "GitHub：https://github.com/lgyz6767\n"
-                      "项目主页：https://lgyz6767.github.io/repo\n\n"
+                      "项目主页：https://github.com/lgyz6767/MT-Manager-UNOFFICIAL-iOS-Editon\n\n"
                       "感谢每一位愿意反馈问题的人——那本身就是一种捐赠。";
     [self showInfoPanelTitle:@"捐赠" body:body showSileo:NO];
+}
+
+// 关于：仓库指向新仓库；崩溃日志路径可点，点一下在 App 内跳过去（文件名按新建/重命名同一套绿色）
+- (void)showAboutPanel {
+    NSString *logPath = MTCrashLogPath();
+    NSString *head = @"iOS 文件管理器（安卓 MT 管理器风格还原）\n\n"
+                      "反馈群：QQ 1137296245（扫码入群）\n"
+                      "仓库：https://github.com/lgyz6767/MT-Manager-UNOFFICIAL-iOS-Editon\n\n"
+                      "遇到闪退，把这份日志发到群里（点路径直接跳过去）：\n";
+    UIColor *green = [UIColor colorWithRed:0.30 green:0.78 blue:0.42 alpha:1.0];
+    NSAttributedString *body = [self infoPanelBodyWithPath:logPath head:head linkColor:green];
+    [self showInfoPanelTitle:@"MT 管理器" attributedBody:body showSileo:NO];
 }
 
 - (void)accountRowTap:(UIButton *)b {
@@ -1526,9 +1551,7 @@ static NSInteger MTMaxBuildInVersions(NSArray *versions) {
         return;
     }
     if ([title isEqualToString:@"关于"]) {
-        NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
-        (void)info;
-        [self showInfoPanelTitle:@"MT 管理器" body:[NSString stringWithFormat:@"iOS 文件管理器（安卓 MT 管理器风格还原）\n\n反馈群：QQ 1137296245（扫码入群）\n仓库：https://lgyz6767.github.io/repo\n\n遇到闪退，把这份日志发到群里：\n%@", MTCrashLogPath()] showSileo:NO];
+        [self showAboutPanel];
     } else if ([title isEqualToString:@"检测更新"]) {
         [self checkAppUpdate];
     } else {
@@ -1540,6 +1563,71 @@ static NSInteger MTMaxBuildInVersions(NSArray *versions) {
     NSURL *u = [NSURL URLWithString:@"https://mt.cc/guide/"];
     if (@available(iOS 10.0, *)) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
     else [[UIApplication sharedApplication] openURL:u];
+}
+
+#pragma mark - 信息面板里的路径跳转
+
+// 面板正文里的路径不挂 NSLink（那样颜色会被 linkTextAttributes 统一改掉），
+// 改用自定义属性标记区段，点击时用 layoutManager 反查点中的字符。
+static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
+
+- (NSAttributedString *)infoPanelBodyWithPath:(NSString *)path
+                                         head:(NSString *)head
+                                    linkColor:(UIColor *)linkColor {
+    NSString *text = [head stringByAppendingString:path ?: @""];
+    NSMutableAttributedString *ab = [[NSMutableAttributedString alloc] initWithString:text];
+    [ab addAttributes:@{NSForegroundColorAttributeName: [MTTheme textDim],
+                        NSFontAttributeName: [UIFont systemFontOfSize:13]}
+                range:NSMakeRange(0, ab.length)];
+    if (path.length) {
+        [ab addAttributes:@{NSForegroundColorAttributeName: linkColor,
+                            MTInfoPanelPathKey: path}
+                    range:NSMakeRange(head.length, path.length)];
+    }
+    return ab;
+}
+
+- (void)infoPanelTextTapped:(UITapGestureRecognizer *)g {
+    UITextView *tv = (UITextView *)g.view;
+    NSAttributedString *text = tv.attributedText;
+    if (!text.length) return;
+    CGPoint p = [g locationInView:tv];
+    p.x -= tv.textContainerInset.left;
+    p.y -= tv.textContainerInset.top;
+    NSLayoutManager *lm = tv.layoutManager;
+    NSTextContainer *tc = tv.textContainer;
+    NSRange glyphRange = [lm glyphRangeForTextContainer:tc];
+    if (!glyphRange.length) return;
+    NSUInteger glyph = [lm glyphIndexForPoint:p inTextContainer:tc];
+    if (glyph >= NSMaxRange(glyphRange)) return;   // 点在文字外面
+    NSUInteger idx = [lm characterIndexForGlyphAtIndex:glyph];
+    if (idx >= text.length) return;
+    NSString *path = [text attribute:MTInfoPanelPathKey atIndex:idx effectiveRange:NULL];
+    if (![path isKindOfClass:[NSString class]] || !path.length) return;
+    [self revealPathFromInfoPanel:path];
+}
+
+// 关掉面板，跳到文件所在目录；文件存在就给文件名上「新建/绿色」标记（和重命名后同一套着色）
+- (void)revealPathFromInfoPanel:(NSString *)path {
+    [self dismissInfoPanel:nil];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    BOOL isDir = NO;
+    BOOL exists = [fm fileExistsAtPath:path isDirectory:&isDir];
+    NSString *dir = (exists && isDir) ? path : [path stringByDeletingLastPathComponent];
+    MTFilePaneView *pane = self.primaryPane ?: self.leftPane;
+    if (!dir.length) { [self toast:@"路径无效"]; return; }
+    if (![pane.currentDirectory isEqualToString:dir]) {
+        [pane pushHistory];
+        pane.currentDirectory = dir;
+        pane.enterAnimated = YES;
+    }
+    if (exists && !isDir) {
+        [pane markNewFileAndReload:path];
+    } else {
+        [pane reloadData];
+    }
+    [self updateTopBar];
+    if (!exists) [self toast:@"日志还没生成，先复现一次闪退"];
 }
 
 - (void)showChangelogPanel {
