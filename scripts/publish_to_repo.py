@@ -110,7 +110,7 @@ def block_key(lines):
     return (pkg, arch, ver)
 
 
-DEFAULT_MIRROR = ("https://ghm.078465.xyz/"
+DEFAULT_MIRROR = ("https://ghfast.top/"
                   "https://raw.githubusercontent.com/lgyz6767/lgyz6767.github.io/main/repo")
 
 
