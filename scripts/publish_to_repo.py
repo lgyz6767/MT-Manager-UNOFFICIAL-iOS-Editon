@@ -6,11 +6,14 @@
 做的事：
   1. 读 deb 的 control，按 `包名_版本_架构.deb` 重命名并拷进源目录；
   2. 在已有的 Packages 里替换同包名+同架构+同版本的条目，其余条目原样保留；
-  3. 重新生成 Packages.gz / Packages.bz2 / Release（带校验和与日期）。
+  3. 重新生成 Packages.gz / Packages.bz2 / Release（带校验和与日期）；
+  4. 同步生成 cn 镜像源：Packages 里 Filename 换成镜像前缀的绝对地址，
+     只放索引不放 deb（deb 仍然从主源仓库取）。
 
 只依赖 dpkg-deb 和 Python 标准库。
 """
 
+import argparse
 import bz2
 import gzip
 import hashlib
@@ -107,6 +110,43 @@ def block_key(lines):
     return (pkg, arch, ver)
 
 
+DEFAULT_MIRROR = ("https://ghm.078465.xyz/"
+                  "https://raw.githubusercontent.com/lgyz6767/lgyz6767.github.io/main/repo")
+
+
+def write_cn_mirror(repo_dir, pkg_entries, mirror_prefix):
+    """cn 镜像：索引指向镜像前缀，deb 本身不复制。"""
+    cn_dir = os.path.join(repo_dir, "cn")
+    os.makedirs(cn_dir, exist_ok=True)
+    icon = os.path.join(repo_dir, "CydiaIcon.png")
+    if os.path.exists(icon) and not os.path.exists(os.path.join(cn_dir, "CydiaIcon.png")):
+        shutil.copyfile(icon, os.path.join(cn_dir, "CydiaIcon.png"))
+
+    lines = []
+    for block in pkg_entries:
+        for l in block:
+            if l.startswith("Filename:"):
+                name = l.split(":", 1)[1].strip()
+                if name.startswith("./"):
+                    name = name[2:]
+                l = "Filename: %s/%s" % (mirror_prefix.rstrip("/"), name)
+            lines.append(l)
+        lines.append("")
+
+    path = os.path.join(cn_dir, "Packages")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines).rstrip("\n") + "\n")
+
+    data = open(path, "rb").read()
+    with gzip.GzipFile(os.path.join(cn_dir, "Packages.gz"), "wb", mtime=0) as g:
+        g.write(data)
+    with bz2.BZ2File(os.path.join(cn_dir, "Packages.bz2"), "wb") as b:
+        b.write(data)
+
+    write_release(cn_dir, ["Packages", "Packages.gz", "Packages.bz2"])
+    print("已更新 cn 镜像索引（%d 个包，指向 %s）" % (len(pkg_entries), mirror_prefix))
+
+
 def write_release(repo_dir, filenames):
     path = os.path.join(repo_dir, "Release")
     head = []
@@ -143,10 +183,15 @@ def write_release(repo_dir, filenames):
 
 
 def main():
-    if len(sys.argv) < 3:
-        sys.exit("用法: %s <repo_dir> <deb> [deb ...]" % sys.argv[0])
-    repo_dir = sys.argv[1]
-    debs = sys.argv[2:]
+    ap = argparse.ArgumentParser(description="把 deb 发布到平铺式源，并同步 cn 镜像索引")
+    ap.add_argument("repo_dir")
+    ap.add_argument("debs", nargs="+")
+    ap.add_argument("--mirror-prefix", default=DEFAULT_MIRROR,
+                    help="cn 镜像里 deb 的地址前缀")
+    ap.add_argument("--no-cn", action="store_true", help="不生成 cn 镜像索引")
+    args = ap.parse_args()
+    repo_dir = args.repo_dir
+    debs = args.debs
     if not os.path.isdir(repo_dir):
         sys.exit("源目录不存在: " + repo_dir)
 
@@ -183,6 +228,9 @@ def main():
 
     write_release(repo_dir, ["Packages", "Packages.gz", "Packages.bz2"])
     print("已更新 Packages / Packages.gz / Packages.bz2 / Release")
+
+    if not args.no_cn:
+        write_cn_mirror(repo_dir, blocks, args.mirror_prefix)
 
 
 if __name__ == "__main__":
