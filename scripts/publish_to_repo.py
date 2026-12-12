@@ -110,7 +110,9 @@ def block_key(lines):
     return (pkg, arch, ver)
 
 
-DEFAULT_MIRROR = ("https://ghfast.top/"
+# 2026-12-12 实测（github.akams.cn 全部 86 个节点，3.5MB deb 全量下载）：
+# gh-proxy.com / cdn.akaere.online ~1.5MB/s，ghfast.top 仅 ~43KB/s。
+DEFAULT_MIRROR = ("https://gh-proxy.com/"
                   "https://raw.githubusercontent.com/lgyz6767/lgyz6767.github.io/main/repo")
 
 
