@@ -159,3 +159,48 @@ jobs:
             deb 用 `dpkg -i` 安装；ipa 用 TrollStore 或对应漏洞工具安装。roothide / rootless 包内含 root 助手与 LaunchDaemon，装完权限异常先看 LaunchDaemon 有没有起来。
 
             使用许可见仓库 LICENSE：禁止商用、fork 必须开源、禁止做成盗版 MT 上架应用商店。
+
+  # 出 Release 后把三个 deb 同步到个人源仓库（lgyz6767.github.io），workflow_dispatch 也能手动跑一次
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 拉取个人源仓库
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -e
+          test -n "$SOURCE_REPO_TOKEN" || { echo "缺少 SOURCE_REPO_TOKEN"; exit 1; }
+          git clone -q "https://x-access-token:${SOURCE_REPO_TOKEN}@github.com/lgyz6767/lgyz6767.github.io.git" source
+
+      - name: 更新 deb 与源索引
+        run: |
+          set -e
+          ls -lh dist
+          python3 scripts/publish_to_repo.py source/repo \
+            dist/*_rootless_*.deb dist/*_roothide_*.deb dist/*_rootful_*.deb
+
+      - name: 推送到源仓库
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -e
+          cd source
+          git config user.name "lgyz6767"
+          git config user.email "lgyz6767@users.noreply.github.com"
+          git add -A repo
+          if git diff --cached --quiet; then
+            echo "源里已是最新，无需提交"
+            exit 0
+          fi
+          git commit -q -m "更新 MT 管理器 ${GITHUB_REF_NAME}（$(date -u +%F)）"
+          git push -q origin HEAD:main
+          echo "已推送到 lgyz6767.github.io"
