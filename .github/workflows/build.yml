@@ -196,6 +196,9 @@ jobs:
           cp dist/*_sandbox.ipa     "source/repo/ipa/ordinary/MTFile_${VER}_Sandbox.ipa"
           ls -lh source/repo/ipa/trollstore source/repo/ipa/ordinary | tail -8
 
+          # 站点根的 version.json 与 repo/changelog.json 一起更新，App 的「更新内容」才有这版说明
+          python3 scripts/update_version_json.py source --version "$VER"
+
       - name: 推送到源仓库
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
