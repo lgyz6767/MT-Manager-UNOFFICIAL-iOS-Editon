@@ -433,6 +433,10 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
             hint.text = MTWQStatusText();      // 扫不到就把原因写清楚，别留空白页
             hint.numberOfLines = 0;
             hint.hidden = NO;
+            // 状态可能是两三行，固定 24pt 高度会把后面的原因裁掉
+            CGFloat w = self.view.bounds.size.width - 48;
+            CGSize fit = [hint sizeThatFits:CGSizeMake(w, CGRectGetHeight(self.view.bounds))];
+            hint.frame = CGRectMake(24, CGRectGetMinY(hint.frame), w, MAX(fit.height, 24));
         } else {
             [hint removeFromSuperview];
         }
