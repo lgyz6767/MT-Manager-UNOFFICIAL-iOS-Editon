@@ -68,6 +68,8 @@ BOOL MTWQAvailable(void) {
     return YES;
 }
 
+NSString *MTWQProbeSummary(void);
+
 NSString *MTWQStatusText(void) {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
 
@@ -84,8 +86,28 @@ NSString *MTWQStatusText(void) {
         NSOperatingSystemVersion m = NSProcessInfo.processInfo.operatingSystemVersion;
         [parts addObject:[NSString stringWithFormat:@"worse_query：%@（iOS %ld.%ld.%ld / group %@）",
                           tail, (long)m.majorVersion, (long)m.minorVersion, (long)m.patchVersion, MTWQGroup()]];
+        [parts addObject:MTWQProbeSummary()];
     }
     return [parts componentsJoinedByString:@"\n"];
+}
+
+
+#pragma mark - 探针
+
+// 用同一条查询分别试「自己的 App Group」和「别的应用容器」，
+// 好判断是 daemon 全拒，还是只拒越界的那次。
+static int64_t MTWQQueryToken(NSString *group, NSString *target, BOOL altFlags);
+
+NSString *MTWQProbeSummary(void) {
+    NSString *g = MTWQGroup();
+    if (!g) return @"probe: 没有 App Group";
+    NSString *root = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:g].path;
+    if (!root.length) return @"probe: group 容器路径取不到";
+    int64_t self = MTWQQueryToken(g, root, NO);          // 自己的容器，理论必过
+    int64_t a = MTWQQueryToken(g, @"/var/mobile/Containers/Data/Application", YES);
+    int64_t b = MTWQQueryToken(g, @"/var/mobile/Containers/Data/Application", NO);
+    return [NSString stringWithFormat:@"probe self=%lld A=%lld B=%lld（-5 查询被拒 / -6 token 被拒 / 正数成功）",
+            self, a, b];
 }
 
 #pragma mark - 核心
@@ -164,6 +186,7 @@ static int64_t MTWQQueryToken(NSString *group, NSString *target, BOOL altFlags) 
             } else if (result) {
                 gLastError = @"查询有结果但 token 为空（token 接口被拒，系统可能已修）";
             }
+            if (!token) handle = result ? -6 : -5;
             freeQuery(query);
         }
     } @catch (NSException *ex) {
