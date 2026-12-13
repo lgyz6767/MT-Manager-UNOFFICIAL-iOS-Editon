@@ -76,8 +76,12 @@ cp "$BIN" "/tmp/MTFile_${VARIANT}"
 # 预签名带私有 entitlement 会被重签工具误判（曾出现主程序被写成 0 字节）
 if [ "$FORM" = "deb" ]; then
   "$LDI" -S"$ROOT/$ENT" "/tmp/MTFile_${VARIANT}"
+elif [ "$JB" = "trollstore" ]; then
+  # TrollStore 重签时沿用二进制里已有的 entitlements；不给就等于没有 no-sandbox，
+  # 装上去会变成普通沙盒 App（只有 / 能看、别的目录全空）
+  "$LDI" -S"$ROOT/$ENT" "/tmp/MTFile_${VARIANT}"
 else
-  : # ipa：完全不动签名，保持链接产物原样
+  : # 侧载 ipa（AltStore / SideStore / 全能签）：保持裸 Mach-O，交给工具自己签
 fi
 chmod 755 "/tmp/MTFile_${VARIANT}"
 

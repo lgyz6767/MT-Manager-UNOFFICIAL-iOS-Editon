@@ -28,13 +28,14 @@ BOOL MTHotdGrant(NSString *path) {
 
     NSDictionary *r = hd_grant(path);
     if ([r[@"ok"] boolValue]) return YES;
-    NSString *why = r[@"error"];
+    NSString *why = [NSString stringWithFormat:@"bookmark[%@] %@", r[@"stage"] ?: @"?", r[@"error"] ?: @"?"];
 
     // 别的 App 的容器没法 bookmark（lstat 就失败），走 PhotosFileProvider 相对穿越
     if (MTHDIsContainersPath(path)) {
         NSDictionary *p = hd_photos_grant(path);
         if ([p[@"ok"] boolValue]) return YES;
-        if (p[@"error"]) why = p[@"error"];
+        if (p[@"error"]) why = [NSString stringWithFormat:@"bookmark[%@] %@ | photos %@",
+                                r[@"stage"] ?: @"?", r[@"error"] ?: @"?", p[@"error"]];
     }
 
     // /private/var/mobile/Library 这类用 LocalStorage 的 fid 路线

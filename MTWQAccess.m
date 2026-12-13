@@ -182,7 +182,13 @@ void MTWQGrantRoots(void) {
 
 BOOL MTWQGrant(NSString *path) {
     if (!path.length) return NO;
-    if (MTHotdAvailable()) return MTHotdGrant(path);
+    if (MTHotdAvailable()) {
+        if (MTHotdGrant(path)) return YES;
+        // hotd0g 只是首选后端，被拒时还要让 worse_query 试一次
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) return NO;
+        if (!MTWQLib()) return NO;
+        if (!MTWQGroup()) return NO;
+    }
     if (!MTWQAvailable()) return NO;
 
     static dispatch_once_t once;
