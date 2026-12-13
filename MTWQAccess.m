@@ -69,12 +69,21 @@ BOOL MTWQAvailable(void) {
 }
 
 NSString *MTWQStatusText(void) {
-    if (MTHotdAvailable()) return MTHotdStatusText();
-    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26)
-        return @"worse_query 仅 iOS 26/27 有效（当前系统不可用）";
-    if (!MTWQGroup()) return @"缺少 App Group 权限，worse_query 不可用";
-    return gLastError.length ? [@"worse_query：" stringByAppendingString:gLastError]
-                             : @"worse_query 可用";
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+
+    // hotd0g：不需要 App Group，iOS 15+
+    [parts addObject:MTHotdStatusText()];
+
+    // worse_query：需要 App Group，iOS 26/27
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) {
+        [parts addObject:@"worse_query 仅 iOS 26/27 有效"];
+    } else if (!MTWQGroup()) {
+        [parts addObject:@"worse_query 缺少 App Group（需 AltStore / SideStore 这类会建 App Group 的工具签名）"];
+    } else {
+        [parts addObject:(gLastError.length ? [@"worse_query：" stringByAppendingString:gLastError]
+                                            : @"worse_query 可用")];
+    }
+    return [parts componentsJoinedByString:@"\n"];
 }
 
 #pragma mark - 核心
