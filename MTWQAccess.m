@@ -1,4 +1,5 @@
 #import "MTWQAccess.h"
+#import "MTHotd0g.h"
 #import <dlfcn.h>
 #import <errno.h>
 #import <fcntl.h>
@@ -57,6 +58,7 @@ static BOOL MTWQIsDir(NSString *p) {
 }
 
 BOOL MTWQAvailable(void) {
+    if (MTHotdAvailable()) return YES;      // hotd0g 优先：不需要 App Group，覆盖 15–27.3RC
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) {
         gLastError = @"iOS 26 以下没有 worse_query";
         return NO;
@@ -67,6 +69,7 @@ BOOL MTWQAvailable(void) {
 }
 
 NSString *MTWQStatusText(void) {
+    if (MTHotdAvailable()) return MTHotdStatusText();
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26)
         return @"worse_query 仅 iOS 26/27 有效（当前系统不可用）";
     if (!MTWQGroup()) return @"缺少 App Group 权限，worse_query 不可用";
@@ -166,6 +169,7 @@ static int64_t MTWQQueryToken(NSString *group, NSString *target, BOOL altFlags) 
 
 void MTWQGrantRoots(void) {
     if (!MTWQAvailable()) return;
+    if (MTHotdAvailable()) { MTHotdGrantRoots(); return; }
     // worse_query 的 token 是按目录给的，App Group 容器同样能拿（part=3 就是 App Group 的 Library/Caches），
     // 所以 /var/mobile/Containers/Shared/AppGroup 也能列、能读写
     for (NSString *root in @[@"/var/containers/Bundle/Application",
@@ -178,6 +182,7 @@ void MTWQGrantRoots(void) {
 
 BOOL MTWQGrant(NSString *path) {
     if (!path.length) return NO;
+    if (MTHotdAvailable()) return MTHotdGrant(path);
     if (!MTWQAvailable()) return NO;
 
     static dispatch_once_t once;

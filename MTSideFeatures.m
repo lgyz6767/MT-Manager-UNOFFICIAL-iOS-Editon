@@ -391,6 +391,12 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
     [self collectInto:user seen:seen root:MTJBPath(@"Applications") nested:NO];                 // 越狱应用
     [self collectInto:sys seen:seen root:@"/Applications" nested:NO];                          // 系统应用
 
+    // 目录扫不到（hotd0g 只覆盖 /var/mobile/Containers，够不到 Bundle 目录）时，
+    // 改走 LaunchServices 的元数据，至少把列表补齐
+    if (user.count == 0) {
+        user = [[self appsFromLaunchServices] mutableCopy] ?: [NSMutableArray array];
+    }
+
     // 用数据容器目录里的元数据补上每个 App 的沙盒路径（原来恒为空）
     NSDictionary *dataMap = [self dataContainerMap];
     if (dataMap.count) {
@@ -433,6 +439,63 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
         [_tv reloadData];
     });
 }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+// 兜底枚举：只看元数据，不碰文件系统
+- (NSArray<NSDictionary *> *)appsFromLaunchServices {
+    Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
+    if (!wsCls) return @[];
+    id ws = [wsCls performSelector:NSSelectorFromString(@"defaultWorkspace")];
+    SEL allSel = NSSelectorFromString(@"allInstalledApplications");
+    if (![ws respondsToSelector:allSel]) return @[];
+    NSArray *proxies = [ws performSelector:allSel];
+    if (![proxies isKindOfClass:NSArray.class]) return @[];
+
+    NSMutableArray *out = [NSMutableArray array];
+    for (id p in proxies) {
+        @try {
+            NSString *bid = nil;
+            SEL idSel = NSSelectorFromString(@"applicationIdentifier");
+            if ([p respondsToSelector:idSel]) bid = [p performSelector:idSel];
+            if (!bid.length) {
+                SEL bSel = NSSelectorFromString(@"bundleIdentifier");
+                if ([p respondsToSelector:bSel]) bid = [p performSelector:bSel];
+            }
+            if (!bid.length) continue;
+
+            NSString *name = nil;
+            SEL nSel = NSSelectorFromString(@"localizedName");
+            if ([p respondsToSelector:nSel]) name = [p performSelector:nSel];
+            if (!name.length) name = bid;
+
+            NSString *ver = @"-";
+            SEL vSel = NSSelectorFromString(@"shortVersionString");
+            if ([p respondsToSelector:vSel]) ver = [p performSelector:vSel] ?: @"-";
+
+            NSString *bundlePath = @"";
+            SEL uSel = NSSelectorFromString(@"bundleURL");
+            id u = [p respondsToSelector:uSel] ? [p performSelector:uSel] : nil;
+            if ([u isKindOfClass:[NSURL class]]) bundlePath = ((NSURL *)u).path ?: @"";
+
+            NSString *dataPath = @"";
+            SEL dSel = NSSelectorFromString(@"dataContainerURL");
+            id d = [p respondsToSelector:dSel] ? [p performSelector:dSel] : nil;
+            if ([d isKindOfClass:[NSURL class]]) dataPath = ((NSURL *)d).path ?: @"";
+
+            [out addObject:@{@"name": name, @"id": bid, @"path": bundlePath,
+                             @"version": ver, @"minOS": @"-", @"sdk": @"-",
+                             @"size": @0, @"created": [NSDate date], @"modified": [NSDate date],
+                             @"signed": @"-", @"data": dataPath,
+                             @"system": @([bundlePath hasPrefix:@"/Applications/"]),
+                             @"exec": @""}];
+        } @catch (NSException *ex) {
+            continue;
+        }
+    }
+    return out;
+}
+#pragma clang diagnostic pop
 
 // /var/mobile/Containers/Data/Application/<uuid>/.com.apple.mobile_container_manager.metadata.plist
 // 里的 MCMMetadataIdentifier 就是 Bundle ID，比 LSApplicationWorkspace 可靠
