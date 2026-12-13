@@ -15,6 +15,7 @@
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <dlfcn.h>
 
 static IMP gOriginalStyleIMP = NULL;
 
@@ -23,10 +24,45 @@ static UIImage *MTStylePassthrough(id self, SEL _cmd, id presets, UIColor *tint,
     return (UIImage *)self;
 }
 
+
+#pragma mark - 兜底：让所有 CIContext 走软件渲染
+
+// 只要 CoreImage 在某个设备上建不出 GL 上下文，任何一方的 CIContext（IconServices、
+// CoreUI、UIGraphicsImageRenderer、我们自己的滤镜）都会在 CI::GLContext 里空指针。
+// 这里把 -[CIContext initWithOptions:] 统一塞上 kCIContextUseSoftwareRenderer，
+// 让它们全部落到 CPU 实现上，绕开 GL 那条路。
+
+static IMP gOriginalCIContextInit = NULL;
+
+static id MTCIContextInitWithOptions(id self, SEL _cmd, NSDictionary *options) {
+    NSMutableDictionary *opts = [options isKindOfClass:[NSDictionary class]]
+        ? [options mutableCopy] : [NSMutableDictionary dictionary];
+    opts[@"kCIContextUseSoftwareRenderer"] = @YES;
+    typedef id (*InitFn)(id, SEL, NSDictionary *);
+    return ((InitFn)gOriginalCIContextInit)(self, _cmd, opts);
+}
+
+static void MTInstallCIContextGuard(void) {
+    static BOOL done = NO;
+    if (done) return;
+    done = YES;
+    Class ci = NSClassFromString(@"CIContext");
+    if (!ci) { dlopen("/System/Library/Frameworks/CoreImage.framework/CoreImage", RTLD_LAZY); ci = NSClassFromString(@"CIContext"); }
+    if (!ci) return;
+    SEL sel = NSSelectorFromString(@"initWithOptions:");
+    Method m = class_getInstanceMethod(ci, sel);
+    if (!m) return;
+    gOriginalCIContextInit = method_getImplementation(m);
+    class_replaceMethod(ci, sel, (IMP)MTCIContextInitWithOptions, method_getTypeEncoding(m));
+}
+
 __attribute__((constructor)) static void MTStyleGuardInstall(void) {
     static BOOL done = NO;
     if (done) return;
     done = YES;
+
+    // 先装 CoreImage 兜底：它是所有崩溃的共同终点，不依赖 UIKit
+    MTInstallCIContextGuard();
 
     Class cls = [UIImage class];
     SEL sel = NSSelectorFromString(@"_imageWithStylePresets:tintColor:traitCollection:");
