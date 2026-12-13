@@ -80,8 +80,10 @@ NSString *MTWQStatusText(void) {
     } else if (!MTWQGroup()) {
         [parts addObject:@"worse_query 缺少 App Group（需 AltStore / SideStore 这类会建 App Group 的工具签名）"];
     } else {
-        [parts addObject:(gLastError.length ? [@"worse_query：" stringByAppendingString:gLastError]
-                                            : @"worse_query 可用")];
+        NSString *tail = gLastError.length ? gLastError : @"可用";
+        NSOperatingSystemVersion m = NSProcessInfo.processInfo.operatingSystemVersion;
+        [parts addObject:[NSString stringWithFormat:@"worse_query：%@（iOS %ld.%ld.%ld / group %@）",
+                          tail, (long)m.majorVersion, (long)m.minorVersion, (long)m.patchVersion, MTWQGroup()]];
     }
     return [parts componentsJoinedByString:@"\n"];
 }
@@ -152,14 +154,15 @@ static int64_t MTWQQueryToken(NSString *group, NSString *target, BOOL altFlags) 
             setPart(query, 3);                                   // 3 = Library/Caches
             setFlags(query, altFlags ? 0x0000000800000000ULL : 0x0000008000000000ULL);
             void *result = single(query);
+            if (!result) gLastError = @"查询没有结果（daemon 不给这个容器，系统可能已修）";
             if (result && copyToken) token = copyToken(result);
             if (token) {
                 int64_t h = consume(token);
                 handle = h;
                 if (h < 0) gLastError = @"沙盒扩展被拒绝（token 无法消费）";
                 free(token);
-            } else {
-                gLastError = @"没有拿到 sandbox token";
+            } else if (result) {
+                gLastError = @"查询有结果但 token 为空（token 接口被拒，系统可能已修）";
             }
             freeQuery(query);
         }
