@@ -2,6 +2,7 @@
 #import "MTMCPServer.h"
 #import "MTTheme.h"
 #import "MTAlertCenter.h"
+#import "MTiPadCompat.h"
 
 @interface MTMCPController ()
 @property (nonatomic, strong) UIView *card;
@@ -16,6 +17,7 @@
     [super viewDidLoad];
     self.view.backgroundColor = [MTTheme bg];
     [self buildUI];
+    MTAutoresizeForResize(self.view, YES);
 }
 
 - (void)buildUI {

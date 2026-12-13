@@ -2,6 +2,7 @@
 #import "MTTheme.h"
 #import "MTAlertCenter.h"
 #import <AVFoundation/AVFoundation.h>
+#import "MTiPadCompat.h"
 
 @interface MTAudioPlayerController () <AVAudioPlayerDelegate>
 @property (nonatomic, copy) NSString *path;
@@ -38,6 +39,7 @@
     [self.view addGestureRecognizer:tap];
     _card.userInteractionEnabled = YES;
     [_card addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:nil action:nil]];   // 吃掉点击
+    MTAutoresizeForResize(self.view, YES);
 }
 
 

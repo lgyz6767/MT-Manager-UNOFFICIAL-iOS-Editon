@@ -228,6 +228,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     NSNumber *ad = [d objectForKey:@"mt_dpi_adaptive"];
     BOOL adaptive = ad ? [ad boolValue] : YES;   // 默认开启自适应
     if (adaptive) {
+        // iPad：屏宽/375 会直接顶到 1.5 倍；iPad 的 1pt 物理尺寸本来就比 iPhone 大，按 1.0 走
+        if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) return 1.0;
         CGFloat w = [UIScreen mainScreen].bounds.size.width;
         CGFloat s = w / 375.0;
         return MAX(0.85, MIN(1.5, s));

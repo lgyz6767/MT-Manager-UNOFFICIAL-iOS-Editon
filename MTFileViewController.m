@@ -2184,6 +2184,13 @@ static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
     } completion:^(BOOL f) { [l removeFromSuperview]; }];
 }
 
+// 转屏 / iPad 分屏或 Stage Manager 改窗口大小：⋮ 菜单是按旧尺寸贴右定位的，
+// 留着会跑到屏幕外、遮罩也只盖一半，直接收起（安卓上配置变化时同样会关掉弹出菜单）
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    if ([self.view viewWithTag:9902]) [self closeAndroidMoreDrawer];
+}
+
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     if (@available(iOS 13.0, *)) {
