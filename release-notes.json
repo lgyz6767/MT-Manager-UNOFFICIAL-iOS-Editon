@@ -1,4 +1,5 @@
 {
+ "1.2.0-40": "彻底移除 CoreImage 依赖：实测 iPad12,1 / iOS 18.1.1 上连软件渲染的 CIContext 都会崩，现在把 CIContext 构造统一返回 nil，图片亮度/饱和度与图标调节改用 CoreGraphics 实现，剩余的 UIGraphicsImageRenderer 全部换成经典位图上下文；iPad 弹出框锚点兜底（ActionSheet 未设 sourceView 会抛异常）随本版生效。",
  "1.2.0-39": "适配 iPad：不再以 iPhone 兼容窗口运行，支持全屏、四向转屏、台前调度改窗口大小与左右分屏；iPad 上弹出框自动补锚点，避免 ActionSheet 崩溃。新增 Hotd0g 版构建（独立包名 com.lgyz.mtfile.hotdog），只走 hotd0g 后端，不需要 App Group。",
  "1.2.0-38": "修复两处 CoreImage 空指针闪退：第三方 App 图标不再走 UIKit 私有图标接口（IconServices），按钮上的 SF Symbol 样式渲染在入口处截断，避免 CUICatalog 建 CoreImage 上下文。",
  "1.2.0-37": "ipa 变体不再预签名（裸 Mach-O，交给 AltStore / SideStore / TrollStore 自行签），修复 WQ 变体「已安装应用」列表为空：扫描前先拿容器根目录与 App Group 的 worse_query 授权，并改为按数据容器元数据反查沙盒路径；构建加了主程序完整性校验。",

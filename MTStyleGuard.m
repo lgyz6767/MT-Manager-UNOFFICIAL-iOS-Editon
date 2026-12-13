@@ -25,35 +25,67 @@ static UIImage *MTStylePassthrough(id self, SEL _cmd, id presets, UIColor *tint,
 }
 
 
-#pragma mark - 兜底：让所有 CIContext 走软件渲染
+#pragma mark - 兜底：把 CoreImage 整个掐掉
 
-// 只要 CoreImage 在某个设备上建不出 GL 上下文，任何一方的 CIContext（IconServices、
-// CoreUI、UIGraphicsImageRenderer、我们自己的滤镜）都会在 CI::GLContext 里空指针。
-// 这里把 -[CIContext initWithOptions:] 统一塞上 kCIContextUseSoftwareRenderer，
-// 让它们全部落到 CPU 实现上，绕开 GL 那条路。
+// 实测（iPad12,1 / iOS 18.1.1，以及 iPhone9,1 / 15.8.4）：
+//   [CIContext context]                               → 崩在 CI::GLContext
+//   [CIContext contextWithOptions:软件渲染]            → 同样崩
+// 也就是说这些环境里 CoreImage 不是"GL 建不出来"，是整个上下文都建不出来，
+// 塞 kCIContextUseSoftwareRenderer 没用。
+//
+// 所以这里改成直接返回 nil：调用方拿到 nil 一般会自行放弃（createCGImage 发空消息
+// 返回 NULL），比让进程在 CI::GLContext 里 SIGSEGV 好。我们自己代码已经全部不用
+// CoreImage（亮度/饱和度改走 CGContext，见 MTColorAdjust）。
+// 想恢复：写入偏好 MTEnableCoreImage = YES 后重启 App。
 
-static IMP gOriginalCIContextInit = NULL;
+static BOOL MTCoreImageKilled(void) {
+    static BOOL killed = NO;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        killed = ![NSUserDefaults.standardUserDefaults boolForKey:@"MTEnableCoreImage"];
+    });
+    return killed;
+}
 
-static id MTCIContextInitWithOptions(id self, SEL _cmd, NSDictionary *options) {
-    NSMutableDictionary *opts = [options isKindOfClass:[NSDictionary class]]
-        ? [options mutableCopy] : [NSMutableDictionary dictionary];
-    opts[@"kCIContextUseSoftwareRenderer"] = @YES;
-    typedef id (*InitFn)(id, SEL, NSDictionary *);
-    return ((InitFn)gOriginalCIContextInit)(self, _cmd, opts);
+BOOL MTCoreImageDisabled(void) { return MTCoreImageKilled(); }
+
+static id MTCIContextNilClass(id self, SEL _cmd, id a, id b, id c) { return nil; }
+
+static void MTSwizzleToNil(Class cls, NSString *name) {
+    if (!cls) return;
+    SEL sel = NSSelectorFromString(name);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    class_replaceMethod(cls, sel, (IMP)MTCIContextNilClass, method_getTypeEncoding(m));
 }
 
 static void MTInstallCIContextGuard(void) {
     static BOOL done = NO;
     if (done) return;
     done = YES;
+    if (!MTCoreImageKilled()) return;
+
     Class ci = NSClassFromString(@"CIContext");
-    if (!ci) { dlopen("/System/Library/Frameworks/CoreImage.framework/CoreImage", RTLD_LAZY); ci = NSClassFromString(@"CIContext"); }
+    if (!ci) {
+        dlopen("/System/Library/Frameworks/CoreImage.framework/CoreImage", RTLD_LAZY);
+        ci = NSClassFromString(@"CIContext");
+    }
     if (!ci) return;
-    SEL sel = NSSelectorFromString(@"initWithOptions:");
-    Method m = class_getInstanceMethod(ci, sel);
-    if (!m) return;
-    gOriginalCIContextInit = method_getImplementation(m);
-    class_replaceMethod(ci, sel, (IMP)MTCIContextInitWithOptions, method_getTypeEncoding(m));
+
+    // 类方法 +context / +contextWithOptions: 落在元类上
+    Class meta = object_getClass(ci);
+    MTSwizzleToNil(meta, @"context");
+    MTSwizzleToNil(meta, @"contextWithOptions:");
+    MTSwizzleToNil(meta, @"contextWithEAGLContext:");
+    MTSwizzleToNil(meta, @"contextWithMTLDevice:");
+    MTSwizzleToNil(meta, @"contextWithMTLCommandQueue:");
+
+    // 实例构造
+    MTSwizzleToNil(ci, @"initWithOptions:");
+    MTSwizzleToNil(ci, @"initWithEAGLContext:");
+    MTSwizzleToNil(ci, @"initWithMTLDevice:");
+    MTSwizzleToNil(ci, @"initWithMTLCommandQueue:");
+    MTSwizzleToNil(ci, @"initWithCGLContext:pixelFormat:colorSpace:");
 }
 
 __attribute__((constructor)) static void MTStyleGuardInstall(void) {

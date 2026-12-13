@@ -465,18 +465,17 @@ static uint32_t rd32(const uint8_t *p) { return (uint32_t)(p[0] | (p[1] << 8) | 
 // UIButtonConfiguration 会按图片固有尺寸排版，把整行撑爆并相互重叠）
 + (UIImage *)normalizedIcon:(UIImage *)img pointSize:(CGFloat)pt {
     if (!img) return nil;
-    CGFloat scale = [UIScreen mainScreen].scale;
-    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
-    fmt.scale = scale;
-    fmt.opaque = NO;
-    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(pt, pt) format:fmt];
-    return [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        CGSize s = img.size;
-        if (s.width <= 0 || s.height <= 0) return;
+    // 经典位图上下文：UIGraphicsImageRenderer 在部分环境会拉 CoreImage 上下文
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(pt, pt), NO, 0);
+    CGSize s = img.size;
+    if (s.width > 0 && s.height > 0) {
         CGFloat k = MIN(pt / s.width, pt / s.height);
         CGRect rc = CGRectMake((pt - s.width * k) / 2.0, (pt - s.height * k) / 2.0, s.width * k, s.height * k);
         [img drawInRect:rc];
-    }];
+    }
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return out;
 }
 
 + (UIImage *)iconForItem:(NSDictionary *)item {

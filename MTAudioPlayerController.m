@@ -321,26 +321,28 @@ static NSDictionary *MTReadMediaTags(NSString *path) {
 }
 
 - (UIImage *)noteImageWithSize:(CGSize)sz {
-    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:sz];
-    return [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        UIColor *c = [[UIColor blackColor] colorWithAlphaComponent:0.22];
-        [c setFill];
-        CGFloat w = sz.width, h = sz.height;
-        // 两个符头
-        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(w * 0.02, h * 0.74, w * 0.30, h * 0.24)] fill];
-        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(w * 0.56, h * 0.64, w * 0.30, h * 0.24)] fill];
-        // 符干
-        [[UIBezierPath bezierPathWithRect:CGRectMake(w * 0.27, h * 0.10, w * 0.055, h * 0.80)] fill];
-        [[UIBezierPath bezierPathWithRect:CGRectMake(w * 0.81, h * 0.00, w * 0.055, h * 0.80)] fill];
-        // 顶梁
-        UIBezierPath *beam = [UIBezierPath bezierPath];
-        [beam moveToPoint:CGPointMake(w * 0.27, h * 0.10)];
-        [beam addLineToPoint:CGPointMake(w * 0.865, h * 0.00)];
-        [beam addLineToPoint:CGPointMake(w * 0.865, h * 0.16)];
-        [beam addLineToPoint:CGPointMake(w * 0.27, h * 0.26)];
-        [beam closePath];
-        [beam fill];
-    }];
+    // 经典位图上下文：UIGraphicsImageRenderer 在部分环境会拉 CoreImage 上下文
+    UIGraphicsBeginImageContextWithOptions(sz, NO, 0);
+    UIColor *c = [[UIColor blackColor] colorWithAlphaComponent:0.22];
+    [c setFill];
+    CGFloat w = sz.width, h = sz.height;
+    // 两个符头
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(w * 0.02, h * 0.74, w * 0.30, h * 0.24)] fill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(w * 0.56, h * 0.64, w * 0.30, h * 0.24)] fill];
+    // 符干
+    [[UIBezierPath bezierPathWithRect:CGRectMake(w * 0.27, h * 0.10, w * 0.055, h * 0.80)] fill];
+    [[UIBezierPath bezierPathWithRect:CGRectMake(w * 0.81, h * 0.00, w * 0.055, h * 0.80)] fill];
+    // 顶梁
+    UIBezierPath *beam = [UIBezierPath bezierPath];
+    [beam moveToPoint:CGPointMake(w * 0.27, h * 0.10)];
+    [beam addLineToPoint:CGPointMake(w * 0.865, h * 0.00)];
+    [beam addLineToPoint:CGPointMake(w * 0.865, h * 0.16)];
+    [beam addLineToPoint:CGPointMake(w * 0.27, h * 0.26)];
+    [beam closePath];
+    [beam fill];
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
 }
 
 - (UIImage *)thumbImage {

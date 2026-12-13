@@ -36,16 +36,15 @@ static UIImage *MTFolderWithAppBadge(UIImage *folder, UIImage *app) {
     CGSize size = folder ? folder.size : CGSizeMake(30, 30);
     if (size.width < 10) size = CGSizeMake(30, 30);
     CGFloat badge = 16;
-    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:size];
-    UIImage *out = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        [folder drawInRect:CGRectMake(0, 0, size.width, size.height)];
-        CGRect br = CGRectMake(size.width - badge - 1, size.height - badge - 1, badge, badge);
-        UIBezierPath *clipPath = [UIBezierPath bezierPathWithRoundedRect:br cornerRadius:4];
-        UIGraphicsPushContext(ctx.CGContext);
-        [clipPath addClip];
-        [app drawInRect:br];
-        UIGraphicsPopContext();
-    }];
+    // 经典位图上下文：UIGraphicsImageRenderer 在部分环境会拉 CoreImage 上下文
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+    [folder drawInRect:CGRectMake(0, 0, size.width, size.height)];
+    CGRect br = CGRectMake(size.width - badge - 1, size.height - badge - 1, badge, badge);
+    UIBezierPath *clipPath = [UIBezierPath bezierPathWithRoundedRect:br cornerRadius:4];
+    [clipPath addClip];
+    [app drawInRect:br];
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
     return out;
 }
 

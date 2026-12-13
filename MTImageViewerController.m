@@ -1,4 +1,5 @@
 #import "MTImageViewerController.h"
+#import "MTColorAdjust.h"
 #import "MTAlertCenter.h"
 #import "MTTheme.h"
 #import <CoreImage/CoreImage.h>
@@ -188,16 +189,6 @@
     [self applyEditedImage];
 }
 
-static CIContext *MTSharedCIContext(void) {
-    static CIContext *ctx = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        // 共用一份，别每次滑块变动都新建（新建 GL/Metal 上下文正是之前改亮度闪退的元凶）
-        ctx = [CIContext contextWithOptions:@{kCIContextUseSoftwareRenderer: @YES}];
-    });
-    return ctx;
-}
-
 static UIImage *MTDownscaled(UIImage *img, CGFloat maxSide) {
     if (!img) return nil;
     if (MAX(img.size.width, img.size.height) <= maxSide) return img;
@@ -211,18 +202,8 @@ static UIImage *MTDownscaled(UIImage *img, CGFloat maxSide) {
 }
 
 static UIImage *MTApplyBrightness(UIImage *img, CGFloat brightness) {
-    if (!img || fabs(brightness) < 0.001 || !img.CGImage) return img;
-    CIImage *ci = [CIImage imageWithCGImage:img.CGImage];
-    CIFilter *f = [CIFilter filterWithName:@"CIColorControls"];
-    [f setValue:ci forKey:kCIInputImageKey];
-    [f setValue:@(brightness) forKey:kCIInputBrightnessKey];
-    CIImage *outImg = f.outputImage;
-    if (!outImg) return img;
-    CGImageRef cg = [MTSharedCIContext() createCGImage:outImg fromRect:ci.extent];
-    if (!cg) return img;
-    UIImage *r = [UIImage imageWithCGImage:cg scale:img.scale orientation:UIImageOrientationUp];
-    CGImageRelease(cg);
-    return r ?: img;
+    // 只走 CoreGraphics：这台设备上任何 CIContext 都会在 CI::GLContext 里崩
+    return MTAdjustImage(img, brightness, 1.0);
 }
 
 - (void)brightnessChanged:(UISlider *)sl {

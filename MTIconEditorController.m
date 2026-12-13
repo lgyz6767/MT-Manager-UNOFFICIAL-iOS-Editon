@@ -1,4 +1,5 @@
 #import "MTIconEditorController.h"
+#import "MTColorAdjust.h"
 #import "MTAlertCenter.h"
 #import "MTProgressHUD.h"
 #import <CoreImage/CoreImage.h>
@@ -249,19 +250,8 @@
     UIImage *rotated = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
 
-    if (fabs(self.brightness) < 0.001 && fabs(self.saturation - 1.0) < 0.001) return rotated ?: base;
-    CIImage *ci = [CIImage imageWithCGImage:rotated.CGImage];
-    CIFilter *cf = [CIFilter filterWithName:@"CIColorControls"];
-    [cf setValue:ci forKey:kCIInputImageKey];
-    [cf setValue:@(self.brightness) forKey:kCIInputBrightnessKey];
-    [cf setValue:@(self.saturation) forKey:kCIInputSaturationKey];
-    static CIContext *ciCtx = nil;
-    static dispatch_once_t ciOnce;
-    dispatch_once(&ciOnce, ^{ ciCtx = [CIContext contextWithOptions:@{kCIContextUseSoftwareRenderer: @YES}]; });
-    CGImageRef out = [ciCtx createCGImage:cf.outputImage fromRect:ci.extent];
-    UIImage *res = out ? [UIImage imageWithCGImage:out scale:rotated.scale orientation:UIImageOrientationUp] : rotated;
-    if (out) CGImageRelease(out);
-    return res;
+    // 只走 CoreGraphics：这台设备上任何 CIContext 都会在 CI::GLContext 里崩
+    return MTAdjustImage(rotated ?: base, self.brightness, self.saturation);
 }
 
 - (void)renderPreview {
