@@ -7,6 +7,7 @@
 #import "MTIconScale.h"
 #import "MTHaptic.h"
 #import "MTMaterialRipple.h"
+#import "MTiPadCompat.h"
 #import <objc/runtime.h>
 
 NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
@@ -73,6 +74,7 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
 @property (nonatomic, strong) UITextField *searchField;
 @property (nonatomic, strong) UIView *searchBar;
 @property (nonatomic, strong) UIView *searchResults;
+@property (nonatomic, assign) BOOL resizeReady;
 @end
 
 @implementation MTSettingsController
@@ -87,7 +89,13 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
     CGFloat searchH = 48;
     self.searchBar.frame = CGRectMake(0, navH, W, searchH);
     self.searchField.frame = CGRectMake(16, 8, W - 32, 32);
+    // 各设置行在 viewDidLoad 里按当时宽度排好；补上伸缩规则，转屏 / iPad 改窗口大小时跟着变宽变窄
+    if (!self.resizeReady && self.scroll) {
+        self.resizeReady = YES;
+        MTAutoresizeForResize(self.scroll, NO);
+    }
     self.scroll.frame = CGRectMake(0, navH + searchH, W, H - navH - searchH - si.bottom);
+    self.scroll.contentSize = CGSizeMake(W, self.scroll.contentSize.height);
 }
 
 - (void)viewDidLoad {

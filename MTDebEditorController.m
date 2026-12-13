@@ -4,6 +4,7 @@
 #import "MTShell.h"
 #import "MTTheme.h"
 #import "MTAlertCenter.h"
+#import "MTiPadCompat.h"
 
 @interface MTDebEditorController () <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 @property (nonatomic, copy) NSString *debPath;
@@ -44,6 +45,7 @@
         return;
     }
     [self buildForm];
+    MTAutoresizeForResize(self.view, YES);
 }
 
 - (UILabel *)caption:(NSString *)text y:(CGFloat *)y {

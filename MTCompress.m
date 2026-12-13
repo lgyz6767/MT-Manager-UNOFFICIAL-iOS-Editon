@@ -10,6 +10,7 @@
 #import <objc/runtime.h>
 #import <sys/wait.h>
 #import <unistd.h>
+#import "MTiPadCompat.h"
 
 // ───────────── 任务模型 ─────────────
 
@@ -697,6 +698,7 @@ static NSString *MTShellQuote(NSString *s) {
         y += 62;
     }
     sv.contentSize = CGSizeMake(W, y + 20);
+    MTAutoresizeForResize(self.view, YES);
 }
 
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
