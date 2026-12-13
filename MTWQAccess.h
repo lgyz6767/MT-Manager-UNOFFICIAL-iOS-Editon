@@ -17,3 +17,6 @@ BOOL MTWQAvailable(void);
 BOOL MTWQGrant(NSString *path);
 /// 供设置页显示的一行状态
 NSString *MTWQStatusText(void);
+/// 一次性拿齐常用根目录的访问权（应用容器 / 数据容器 / App Group / 系统应用）
+/// 扫描类功能（已安装应用、「我的 iPhone」共享目录）在 readdir 前必须先调它
+void MTWQGrantRoots(void);

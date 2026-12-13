@@ -10,6 +10,7 @@
 #import "MTAlertCenter.h"
 #import "MTExtV2.h"
 #import "MTTerminalController.h"
+#import "MTWQAccess.h"
 
 // ---------- Activity 记录（跨页面共享） ----------
 void MTActivityLog(NSString *action, NSString *path) {
@@ -380,11 +381,34 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
     }
 }
 - (void)reloadApps {
+    // worse_query 下必须先把这几个根目录的沙盒扩展拿到手，否则 readdir 一律返回空，
+    // 列表就会是「已安装应用为空」。越狱 / 无漏洞构建里 MTWQAvailable 为 NO，这里直接跳过。
+    MTWQGrantRoots();   // 含 App Group 容器，越狱构建里是空实现
+
     NSMutableArray *user = [NSMutableArray array], *sys = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     [self collectInto:user seen:seen root:@"/var/containers/Bundle/Application" nested:YES];   // App Store / TrollStore
     [self collectInto:user seen:seen root:MTJBPath(@"Applications") nested:NO];                 // 越狱应用
     [self collectInto:sys seen:seen root:@"/Applications" nested:NO];                          // 系统应用
+
+    // 用数据容器目录里的元数据补上每个 App 的沙盒路径（原来恒为空）
+    NSDictionary *dataMap = [self dataContainerMap];
+    if (dataMap.count) {
+        NSArray *(^fill)(NSArray *) = ^NSArray *(NSArray *arr) {
+            NSMutableArray *out = [NSMutableArray arrayWithCapacity:arr.count];
+            for (NSDictionary *a in arr) {
+                NSMutableDictionary *m = [a mutableCopy];
+                if (![m[@"data"] length]) {
+                    NSString *d = dataMap[m[@"id"]];
+                    if (d.length) m[@"data"] = d;
+                }
+                [out addObject:m];
+            }
+            return out;
+        };
+        user = [fill(user) mutableCopy];
+        sys = [fill(sys) mutableCopy];
+    }
     NSComparator cmp = ^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [a[@"name"] localizedStandardCompare:b[@"name"]];
     };
@@ -398,9 +422,32 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
     }
     _apps = (_tab == 0) ? _userApps : _systemApps;
     dispatch_async(dispatch_get_main_queue(), ^{
-        [[self.view viewWithTag:7711] removeFromSuperview];
+        UILabel *hint = (UILabel *)[self.view viewWithTag:7711];
+        if (_apps.count == 0 && hint) {
+            hint.text = MTWQStatusText();      // 扫不到就把原因写清楚，别留空白页
+            hint.numberOfLines = 0;
+            hint.hidden = NO;
+        } else {
+            [hint removeFromSuperview];
+        }
         [_tv reloadData];
     });
+}
+
+// /var/mobile/Containers/Data/Application/<uuid>/.com.apple.mobile_container_manager.metadata.plist
+// 里的 MCMMetadataIdentifier 就是 Bundle ID，比 LSApplicationWorkspace 可靠
+- (NSDictionary *)dataContainerMap {
+    NSString *root = @"/var/mobile/Containers/Data/Application";
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableDictionary *map = [NSMutableDictionary dictionary];
+    for (NSString *uuid in [fm contentsOfDirectoryAtPath:root error:NULL] ?: @[]) {
+        NSString *dir = [root stringByAppendingPathComponent:uuid];
+        NSString *meta = [dir stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+        NSDictionary *m = [NSDictionary dictionaryWithContentsOfFile:meta];
+        NSString *bid = m[@"MCMMetadataIdentifier"];
+        if ([bid isKindOfClass:NSString.class] && bid.length) map[bid] = dir;
+    }
+    return map;
 }
 - (void)searchBar:(UISearchBar *)s textDidChange:(NSString *)t { [self reloadApps]; }
 - (void)searchBarSearchButtonClicked:(UISearchBar *)s { [s resignFirstResponder]; }

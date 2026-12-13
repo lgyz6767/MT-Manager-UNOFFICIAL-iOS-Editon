@@ -164,6 +164,18 @@ static int64_t MTWQQueryToken(NSString *group, NSString *target, BOOL altFlags) 
     return handle;
 }
 
+void MTWQGrantRoots(void) {
+    if (!MTWQAvailable()) return;
+    // worse_query 的 token 是按目录给的，App Group 容器同样能拿（part=3 就是 App Group 的 Library/Caches），
+    // 所以 /var/mobile/Containers/Shared/AppGroup 也能列、能读写
+    for (NSString *root in @[@"/var/containers/Bundle/Application",
+                             @"/var/mobile/Containers/Data/Application",
+                             @"/var/mobile/Containers/Shared/AppGroup",
+                             @"/Applications"]) {
+        MTWQGrant(root);
+    }
+}
+
 BOOL MTWQGrant(NSString *path) {
     if (!path.length) return NO;
     if (!MTWQAvailable()) return NO;

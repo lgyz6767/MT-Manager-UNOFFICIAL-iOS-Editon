@@ -19,6 +19,7 @@
 #import "MTFileStore.h"
 #import <ImageIO/ImageIO.h>
 #import "MTTheme.h"
+#import "MTWQAccess.h"
 #import "MTOpenWithController.h"
 #import "MTToolsPanel.h"
 #import "MTPropsPanel.h"
@@ -2368,6 +2369,7 @@ static NSString *MTLocalStorageRoot(void) {
     static NSString *found; static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSString *root = @"/var/mobile/Containers/Shared/AppGroup";
+        MTWQGrantRoots();   // WQ 变体：先拿 App Group 容器的 token，否则列出来是空
         for (NSString *uuid in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:root error:NULL] ?: @[]) {
             NSString *dir = [root stringByAppendingPathComponent:uuid];
             NSDictionary *meta = [NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"]];
@@ -2471,6 +2473,7 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
         });
         Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
         id ws = [wsCls respondsToSelector:@selector(defaultWorkspace)] ? [(id)wsCls defaultWorkspace] : nil;
+        MTWQGrantRoots();   // 上面 LS 枚举在 WQ 环境常为空，先补 App Group / 数据容器权限
         SEL allSel = NSSelectorFromString(@"allInstalledApplications");
         NSArray *apps = [ws respondsToSelector:allSel] ? ((id (*)(id, SEL))objc_msgSend)(ws, allSel) : nil;
         if (![apps isKindOfClass:[NSArray class]]) apps = @[];

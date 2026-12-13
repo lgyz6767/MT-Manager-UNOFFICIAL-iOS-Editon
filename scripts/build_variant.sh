@@ -59,18 +59,34 @@ echo "==> $VARIANT ($ARCH / $SCHEME)"
 make clean ARCHS="$ARCH" >/dev/null 2>&1 || true
 SCHEME_ARG=()
 [ -n "$SCHEME" ] && SCHEME_ARG=(SCHEME="$SCHEME")
-make ARCHS="$ARCH" JB_KIND="$JB" IOS_MIN="$IOS_MIN" "${SCHEME_ARG[@]}" QW_BUILD="$WQ_FLAG" \
+# ipa 变体：关掉 Theos 链接后的 ldid 签名，产物保持裸 Mach-O（交给侧载工具签）
+SIGN_ARG=()
+[ "$FORM" = "ipa" ] && SIGN_ARG=(TARGET_CODESIGN=)
+make ARCHS="$ARCH" JB_KIND="$JB" IOS_MIN="$IOS_MIN" "${SCHEME_ARG[@]}" "${SIGN_ARG[@]}" WQ_BUILD="$WQ_FLAG" \
   -j"$(nproc)" > "/tmp/build_${VARIANT}.log" 2>&1 \
   || { tail -40 "/tmp/build_${VARIANT}.log"; exit 1; }
 
-BIN=$(find .theos/obj/debug -maxdepth 3 -type f -name MTFile | head -1)
+BIN=$(find .theos/obj/debug -maxdepth 3 -type f -name MTFile -print -quit)
 [ -n "$BIN" ] || { echo "没找到编译产物" >&2; exit 1; }
 
 ENT=ent.plist
 [ "$JB" = "wq" ] && ENT=ent_wq.plist
 cp "$BIN" "/tmp/MTFile_${VARIANT}"
-"$LDI" -S"$ROOT/$ENT" "/tmp/MTFile_${VARIANT}"
+# ipa 变体不预签名：留给 AltStore / SideStore / TrollStore / 全能签 等侧载工具签，
+# 预签名带私有 entitlement 会被重签工具误判（曾出现主程序被写成 0 字节）
+if [ "$FORM" = "deb" ]; then
+  "$LDI" -S"$ROOT/$ENT" "/tmp/MTFile_${VARIANT}"
+else
+  : # ipa：完全不动签名，保持链接产物原样
+fi
 chmod 755 "/tmp/MTFile_${VARIANT}"
+
+# 主程序完整性兜底：小于 100KB 一定是链接/拷贝出了问题
+BINSZ=$(wc -c < "/tmp/MTFile_${VARIANT}")
+if [ "$BINSZ" -lt 102400 ]; then
+  echo "主程序异常：只有 $BINSZ 字节（$VARIANT），中止打包" >&2
+  exit 1
+fi
 
 stage_app() {
   local out="$1" bin="$2"
@@ -200,10 +216,19 @@ path, bundle_id, name = sys.argv[1:4]
 d = plistlib.load(open(path, 'rb'))
 d['CFBundleIdentifier'] = bundle_id
 d['CFBundleDisplayName'] = name
+d.setdefault('CFBundleSupportedPlatforms', ['iPhoneOS'])
 plistlib.dump(d, open(path, 'wb'))
 PY
 
   OUT="$OUTDIR/MTFile_${VER}_${VARIANT}.ipa"
-  (cd "$IPADIR" && zip -qry "$OUT" Payload)
-  echo "==> $OUT"
+  (cd "$IPADIR" && zip -qryX "$OUT" Payload)
+
+  # 打包后再验一次：ipa 里的主程序必须完整
+  IPASZ=$(unzip -l "$OUT" | awk '/Payload\/MTFile.app\/MTFile$/{print $1; exit}')
+  if [ -z "${IPASZ:-}" ] || [ "$IPASZ" -lt 102400 ]; then
+    echo "ipa 内主程序异常：${IPASZ:-缺失} 字节（$VARIANT），中止" >&2
+    rm -f "$OUT"
+    exit 1
+  fi
+  echo "==> $OUT（主程序 $IPASZ 字节）"
 fi
