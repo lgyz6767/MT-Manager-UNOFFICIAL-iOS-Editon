@@ -19,7 +19,9 @@ MTFile_LDFLAGS = $(LUA_OBJS) -lz -lbz2 -llzma $(LIBARCHIVE_OBJS) $(LIBARCHIVE_W_
 JB_KIND ?= rootless
 # 漏洞版（WQ 文件）：加 MT_WQ_BUILD，包名/显示名由 scripts/build_variant.sh 改写
 WQ_BUILD ?= 0
-MTFile_CFLAGS = -fobjc-arc -Wno-error -Ithird_party/7z -Ithird_party/lua/include -Ithird_party/libarchive -Ithird_party/lzma_include -Ithird_party/TOCropViewController -Ithird_party/TOCropViewController/Views -Ithird_party/TOCropViewController/Models -Ithird_party/TOCropViewController/Categories -Ithird_party/TOCropViewController/Constants -DTARGET_OS_VISION=0 -DMT_JB_KIND=\"$(JB_KIND)\" $(if $(filter 1,$(WQ_BUILD)),-DMT_WQ_BUILD=1,)
+# Hotd0g 版：加 MT_HOTDOG_BUILD，包名/显示名同样由 build_variant.sh 改写
+HOTDOG_BUILD ?= 0
+MTFile_CFLAGS = -fobjc-arc -Wno-error -Ithird_party/7z -Ithird_party/lua/include -Ithird_party/libarchive -Ithird_party/lzma_include -Ithird_party/TOCropViewController -Ithird_party/TOCropViewController/Views -Ithird_party/TOCropViewController/Models -Ithird_party/TOCropViewController/Categories -Ithird_party/TOCropViewController/Constants -DTARGET_OS_VISION=0 -DMT_JB_KIND=\"$(JB_KIND)\" $(if $(filter 1,$(WQ_BUILD)),-DMT_WQ_BUILD=1,) $(if $(filter 1,$(HOTDOG_BUILD)),-DMT_HOTDOG_BUILD=1,)
 MTFile_CODESIGN_FLAGS = -S$(THEOS_PROJECT_DIR)/ent.plist
 MTFile_INSTALL_PATH = /Applications/MTFile.app
 

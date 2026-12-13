@@ -33,6 +33,9 @@ jobs:
           - variant: sandbox
             arch: arm64
             artifact: ipa
+          - variant: hotdog
+            arch: arm64
+            artifact: ipa
 
     steps:
       - uses: actions/checkout@v4
@@ -154,6 +157,7 @@ jobs:
             | rootful | `.deb` | arm64 | 传统 rootful 越狱，iOS 12+ |
             | trollstore | `.ipa` | arm64 | TrollStore 直接安装 |
             | WQ 漏洞版 | `.ipa` | arm64 | WQ 类漏洞工具安装（独立包名） |
+            | Hotd0g 版 | `.ipa` | arm64 | 走 hotd0g 沙盒逃逸，不需要 App Group（独立包名） |
             | sandbox | `.ipa` | arm64 | 仅沙盒权限的体验版 |
 
             deb 用 `dpkg -i` 安装；ipa 用 TrollStore 或对应漏洞工具安装。roothide / rootless 包内含 root 助手与 LaunchDaemon，装完权限异常先看 LaunchDaemon 有没有起来。
@@ -194,6 +198,7 @@ jobs:
           cp dist/*_trollstore.ipa "source/repo/ipa/trollstore/MTFile_${VER}_TrollStore.ipa"
           cp dist/*_wq.ipa          "source/repo/ipa/ordinary/MTFile_${VER}_WQFile.ipa"
           cp dist/*_sandbox.ipa     "source/repo/ipa/ordinary/MTFile_${VER}_Sandbox.ipa"
+          cp dist/*_hotdog.ipa      "source/repo/ipa/ordinary/MTFile_${VER}_Hotd0g.ipa"
           ls -lh source/repo/ipa/trollstore source/repo/ipa/ordinary | tail -8
 
           # 站点根的 version.json 与 repo/changelog.json 一起更新，App 的「更新内容」才有这版说明

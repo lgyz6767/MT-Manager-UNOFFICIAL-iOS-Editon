@@ -1,5 +1,6 @@
 #import "MTWQAccess.h"
 #import "MTHotd0g.h"
+#import "MTBuildFlags.h"
 #import <dlfcn.h>
 #import <errno.h>
 #import <fcntl.h>
@@ -59,6 +60,7 @@ static BOOL MTWQIsDir(NSString *p) {
 
 BOOL MTWQAvailable(void) {
     if (MTHotdAvailable()) return YES;      // hotd0g 优先：不需要 App Group，覆盖 15–27.3RC
+    if (MTIsHotd0gBuild()) { gLastError = MTHotdStatusText(); return NO; }
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) {
         gLastError = @"iOS 26 以下没有 worse_query";
         return NO;
@@ -75,6 +77,9 @@ NSString *MTWQStatusText(void) {
 
     // hotd0g：不需要 App Group，iOS 15+
     [parts addObject:MTHotdStatusText()];
+
+    // Hotd0g 专用构建（独立 ipa）：不掺 worse_query 的原因，避免误导
+    if (MTIsHotd0gBuild()) return [parts componentsJoinedByString:@"\n"];
 
     // worse_query：需要 App Group，iOS 26/27
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) {
@@ -219,6 +224,7 @@ BOOL MTWQGrant(NSString *path) {
     if (!path.length) return NO;
     if (MTHotdAvailable()) {
         if (MTHotdGrant(path)) return YES;
+        if (MTIsHotd0gBuild()) return NO;      // 专用构建到此为止
         // hotd0g 只是首选后端，被拒时还要让 worse_query 试一次
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26) return NO;
         if (!MTWQLib()) return NO;

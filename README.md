@@ -16,7 +16,7 @@ Bug、兼容性问题、崩溃日志都请直接开 [Issue](https://github.com/l
 
 ## 变体
 
-同一个代码库编译出六种形态，装哪个取决于你的越狱环境：
+同一个代码库编译出七种形态，装哪个取决于你的越狱环境：
 
 | 变体 | 产物 | 架构 | 安装位置 | 适用环境 |
 | --- | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ Bug、兼容性问题、崩溃日志都请直接开 [Issue](https://github.com/l
 | trollstore | ipa | arm64 | 系统应用目录 | TrollStore 直接安装，无需越狱 |
 | WQ 漏洞版 | ipa | arm64 | 系统应用目录 | 用 WQ 类漏洞工具安装的独立包（`com.lgyz.wqfiles`） |
 | sandbox | ipa | arm64 | 系统应用目录 | 只有沙盒权限的体验版，用来试界面，不能读写系统目录 |
+| hotdog | ipa | arm64 | 系统应用目录 | 走 hotd0g 沙盒逃逸，不需要 App Group（`com.lgyz.mtfile.hotdog`） |
 
 roothide 和 rootless 的 deb 会额外安装两个组件：
 
@@ -68,7 +69,7 @@ make ARCHS=arm64 SCHEME=rootless JB_KIND=rootless -j$(nproc)
 
 ## CI
 
-`.github/workflows/build.yml` 在 push、tag 和手动触发时把六个变体全编一遍，产物作为 Actions artifact 上传。想自己出包也可以本地跑上面的脚本，逻辑和 CI 一致。
+`.github/workflows/build.yml` 在 push、tag 和手动触发时把七个变体全编一遍，产物作为 Actions artifact 上传。想自己出包也可以本地跑上面的脚本，逻辑和 CI 一致。
 
 ## 目录
 
@@ -85,7 +86,7 @@ make ARCHS=arm64 SCHEME=rootless JB_KIND=rootless -j$(nproc)
 ├── docs/EXTENSION_SDK.md     扩展开发文档
 └── scripts/
     ├── build_thirdparty.sh   编第三方库
-    ├── build_variant.sh      编六个变体并打包
+    ├── build_variant.sh      编七个变体并打包
     ├── *_sources.txt         第三方库源码清单
     └── inject_weak_dylibs.py 弱链接注入辅助
 ```

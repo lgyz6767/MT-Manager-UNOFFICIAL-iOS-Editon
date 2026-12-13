@@ -6,6 +6,7 @@
 #   ./scripts/build_variant.sh rootful      # deb  iphoneos-arm (arm64, iOS 12+)
 #   ./scripts/build_variant.sh trollstore   # ipa
 #   ./scripts/build_variant.sh wq           # ipa
+#   ./scripts/build_variant.sh hotdog       # ipa  hotd0g 专用（不需要 App Group）
 #   ./scripts/build_variant.sh sandbox      # ipa
 #
 # 环境变量：THEOS（必填）、SDK、IOS_MIN、LDI、OUTDIR
@@ -48,12 +49,15 @@ case "$VARIANT" in
   rootful)     ARCH=arm64;  SCHEME="";  JB=rootful;     FORM=deb;  DEBARCH=iphoneos-arm;    DEST=Applications ;;
   trollstore)  ARCH=arm64;  SCHEME=rootless; JB=trollstore;  FORM=ipa ;;
   wq)          ARCH=arm64;  SCHEME=rootless; JB=wq;          FORM=ipa ;;
+  hotdog)      ARCH=arm64;  SCHEME=rootless; JB=hotdog;      FORM=ipa ;;
   sandbox)     ARCH=arm64;  SCHEME=rootless; JB=sandbox;     FORM=ipa ;;
   *) echo "未知变体: $VARIANT" >&2; exit 1 ;;
 esac
 
 WQ_FLAG=0
 [ "$JB" = "wq" ] && WQ_FLAG=1
+HOTDOG_FLAG=0
+[ "$JB" = "hotdog" ] && HOTDOG_FLAG=1
 
 echo "==> $VARIANT ($ARCH / $SCHEME)"
 make clean ARCHS="$ARCH" >/dev/null 2>&1 || true
@@ -62,7 +66,7 @@ SCHEME_ARG=()
 # ipa 变体：关掉 Theos 链接后的 ldid 签名，产物保持裸 Mach-O（交给侧载工具签）
 SIGN_ARG=()
 [ "$FORM" = "ipa" ] && SIGN_ARG=(TARGET_CODESIGN=)
-make ARCHS="$ARCH" JB_KIND="$JB" IOS_MIN="$IOS_MIN" "${SCHEME_ARG[@]}" "${SIGN_ARG[@]}" WQ_BUILD="$WQ_FLAG" \
+make ARCHS="$ARCH" JB_KIND="$JB" IOS_MIN="$IOS_MIN" "${SCHEME_ARG[@]}" "${SIGN_ARG[@]}" WQ_BUILD="$WQ_FLAG" HOTDOG_BUILD="$HOTDOG_FLAG" \
   -j"$(nproc)" > "/tmp/build_${VARIANT}.log" 2>&1 \
   || { tail -40 "/tmp/build_${VARIANT}.log"; exit 1; }
 
@@ -206,6 +210,7 @@ else
   case "$VARIANT" in
     trollstore) BUNDLE_ID="com.lgyz.mtfile.trollstore"; DISPLAY_NAME="MT 管理器" ;;
     wq)         BUNDLE_ID="com.lgyz.wqfiles";           DISPLAY_NAME="WQ 文件" ;;
+    hotdog)     BUNDLE_ID="com.lgyz.mtfile.hotdog";      DISPLAY_NAME="MT 管理器（Hotd0g）" ;;
     sandbox)    BUNDLE_ID="com.lgyz.mtfile.sandbox";    DISPLAY_NAME="MT 管理器（沙盒版）" ;;
   esac
 

@@ -17,6 +17,14 @@ static inline BOOL MTIsWQBuild(void) {
 #endif
 }
 
+static inline BOOL MTIsHotd0gBuild(void) {
+#ifdef MT_HOTDOG_BUILD
+    return YES;
+#else
+    return NO;
+#endif
+}
+
 // 设备上是否真有 dpkg：TrollStore/未越狱环境下没有，deb 安装相关入口一律隐藏
 static inline BOOL MTDebInstallAvailable(void) {
     NSArray *dirs = @[@"/var/jb/usr/bin", @"/var/jb/usr/local/bin", @"/usr/bin", @"/usr/local/bin", @"/bin"];
