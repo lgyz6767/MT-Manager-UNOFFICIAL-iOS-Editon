@@ -607,6 +607,10 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
     }
     self.topPathLabel.text = cd;
     NSDictionary *st = [self.primaryPane stats];
+    if ([st[@"error"] length]) {
+        self.topInfoLabel.text = [NSString stringWithFormat:@"无权限或读取失败：%@", st[@"error"]];
+        return;
+    }
     if (self.primaryPane.multiSelectMode) {
         NSUInteger n = [self.primaryPane selectedItems].count;
         self.topInfoLabel.text = [NSString stringWithFormat:@"文件夹: %@  文件: %@  已选: %lu", st[@"dirs"], st[@"files"], (unsigned long)n];

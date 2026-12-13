@@ -1,7 +1,33 @@
 #import "MTHotd0g.h"
 #import "Hotd0gShim.h"
+#import <unistd.h>
 
 static NSString *gHDLastError = nil;
+static NSMutableArray<NSString *> *gHDLog = nil;
+
+static void MTHDLogInit(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        gHDLog = [NSMutableArray array];
+        hd_set_logger(^(NSString *line) {
+            if (!line.length) return;
+            if (gHDLog.count > 300) [gHDLog removeObjectAtIndex:0];
+            [gHDLog addObject:line];
+        });
+    });
+}
+
+static NSString *MTHDDesc(id obj) {
+    if (!obj) return @"(null)";
+    if ([obj isKindOfClass:NSDictionary.class]) {
+        NSMutableArray *kv = [NSMutableArray array];
+        [(NSDictionary *)obj enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
+            [kv addObject:[NSString stringWithFormat:@"%@=%@", k, v]];
+        }];
+        return [kv componentsJoinedByString:@", "];
+    }
+    return [obj description];
+}
 
 static BOOL MTHDIsContainersPath(NSString *p) {
     return [p hasPrefix:@"/private/var/mobile/Containers"] || [p hasPrefix:@"/var/mobile/Containers"] ||
@@ -16,8 +42,10 @@ BOOL MTHotdAvailable(void) {
             gHDLastError = @"hotd0g 需要 iOS 15 以上";
             return;
         }
+        MTHDLogInit();
         NSDictionary *r = hd_connect();
         ok = [r[@"ok"] boolValue];
+        [gHDLog addObject:[NSString stringWithFormat:@"connect → %@", MTHDDesc(r)]];
         if (!ok) gHDLastError = r[@"error"] ?: @"siriactionsd 连接失败";
     });
     return ok;
@@ -67,4 +95,62 @@ NSString *MTHotdStatusText(void) {
     if (!MTHotdAvailable())
         return [@"hotd0g 连不上 siriactionsd：" stringByAppendingString:gHDLastError ?: @"未知原因"];
     return gHDLastError.length ? [@"hotd0g：" stringByAppendingString:gHDLastError] : @"hotd0g 可用";
+}
+NSString *MTHotdLogText(void) {
+    MTHDLogInit();
+    if (!gHDLog.count) return @"(shim 没有输出任何日志)";
+    return [gHDLog componentsJoinedByString:@"\n"];
+}
+
+NSString *MTHotdSelftest(void) {
+    MTHDLogInit();
+    NSMutableString *s = [NSMutableString string];
+    void (^add)(NSString *, ...) = ^(NSString *fmt, ...) {
+        va_list ap; va_start(ap, fmt);
+        NSString *line = [[NSString alloc] initWithFormat:fmt arguments:ap];
+        va_end(ap);
+        [s appendFormat:@"%@\n", line];
+    };
+
+    NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+    [s appendFormat:@"系统：iOS %ld.%ld.%ld  机型：%@\n", (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion, @"—"];
+    [s appendFormat:@"进程：uid=%d euid=%d 沙盒容器=%s\n\n", getuid(), geteuid(),
+     NSHomeDirectory().UTF8String];
+
+    add(@"① identity：", nil);
+    add(@"   %@", MTHDDesc(hd_identity()));
+
+    add(@"② connect：", nil);
+    NSDictionary *c = hd_connect();
+    BOOL connected = [c[@"ok"] boolValue];
+    add(@"   %@", MTHDDesc(c));
+
+    if (connected) {
+        add(@"③ status：", nil);
+        for (NSString *p in @[@"/var/mobile", @"/var/mobile/Containers",
+                              @"/var/mobile/Containers/Data/Application", @"/var/mobile/Media"]) {
+            add(@"   %@ → %@", p, MTHDDesc(hd_status(p)));
+        }
+
+        add(@"④ grant → 立即 readdir 校验：", nil);
+        NSFileManager *fm = NSFileManager.defaultManager;
+        for (NSString *p in @[@"/var/mobile/Containers/Data/Application",
+                              @"/var/mobile/Containers/Shared/AppGroup",
+                              @"/var/containers/Bundle/Application",
+                              @"/var/mobile/Media",
+                              @"/var/mobile/Library"]) {
+            NSDictionary *g = hd_grant(p);
+            NSError *err = nil;
+            NSUInteger n = [fm contentsOfDirectoryAtPath:p error:&err].count;
+            add(@"   %@\n      grant: %@\n      readdir: %lu 项%@", p, MTHDDesc(g), (unsigned long)n,
+                n ? @"" : [NSString stringWithFormat:@"  (err %ld %@)", (long)err.code, err.localizedFailureReason ?: @""]);
+            if (![g[@"ok"] boolValue] && MTHDIsContainersPath(p)) {
+                add(@"      photos: %@", MTHDDesc(hd_photos_grant(p)));
+            }
+        }
+    }
+
+    [s appendString:@"\n—— shim 日志 ——\n"];
+    [s appendString:MTHotdLogText()];
+    return s;
 }

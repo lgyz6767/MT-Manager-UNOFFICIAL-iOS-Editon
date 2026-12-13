@@ -1174,7 +1174,9 @@ static UIImage *MTFolderWithAppBadge(UIImage *folder, UIImage *app) {
 - (NSDictionary *)stats {
     NSUInteger dirs = 0, files = 0;
     for (MTFileItem *it in self.items) { if (it.isDirectory) dirs++; else files++; }
-    return @{@"dirs": @(dirs), @"files": @(files)};
+    NSMutableDictionary *d = [@{@"dirs": @(dirs), @"files": @(files)} mutableCopy];
+    if (self.mtLastListError.length) d[@"error"] = self.mtLastListError;   // 让顶栏说清是「空目录」还是「没权限」
+    return d;
 }
 
 
@@ -2538,6 +2540,7 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
     // 直接读目录再过滤隐藏文件会把它们整条丢掉（这就是灰行一直不出现的原因）
     NSMutableArray *items = [[MTFileStore contentsOfDirectory:self.currentDirectory error:&err] mutableCopy];
     if (!items) {
+        self.mtLastListError = [NSString stringWithFormat:@"%@(%ld)", err.localizedDescription ?: @"读取失败", (long)err.code];
         self.items = @[];
         [self applyFilterAndSort];
         [self.tableView reloadData];
@@ -2571,6 +2574,7 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
         if (a.isDirectory != b.isDirectory) return a.isDirectory ? NSOrderedAscending : NSOrderedDescending;
         return [a.name localizedStandardCompare:b.name];
     }];
+    self.mtLastListError = nil;
     self.items = items;
 
     [self applyFilterAndSort];

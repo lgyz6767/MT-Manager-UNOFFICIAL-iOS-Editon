@@ -11,6 +11,13 @@
 #import "MTExtV2.h"
 #import "MTTerminalController.h"
 #import "MTWQAccess.h"
+#import "MTHotd0g.h"
+
+// 一个朴素的可选中文本查看页（hotd0g 诊断输出用）
+@interface MTDiagTextSheet : UIViewController
+@property (nonatomic, copy) NSString *bodyText;
+@end
+
 
 // ---------- Activity 记录（跨页面共享） ----------
 void MTActivityLog(NSString *action, NSString *path) {
@@ -320,6 +327,7 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
 
 - (void)topMoreTapped {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"已安装应用" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    [ac addAction:[UIAlertAction actionWithTitle:@"hotd0g 诊断" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self showHotd0gDiag]; }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"刷新列表" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self reloadApps]; }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"用户应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { _tab = 0; [self tabChanged]; }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"系统应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { _tab = 1; [self tabChanged]; }]];
@@ -327,6 +335,22 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
     ac.popoverPresentationController.sourceView = _topBar;
     ac.popoverPresentationController.sourceRect = [_topBar viewWithTag:7004].frame;
     [self presentViewController:ac animated:YES completion:nil];
+}
+
+- (void)showHotd0gDiag {
+    // XPC 可能卡住，别在主线程序列上跑
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *txt = MTHotdSelftest();
+        // 同时落一份到沙盒，方便用文件共享/爱思取
+        NSString *p = [NSTemporaryDirectory() stringByAppendingPathComponent:@"hotd0g-diag.txt"];
+        [txt writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MTDiagTextSheet *vc = [MTDiagTextSheet new];
+            vc.bodyText = txt;
+            vc.modalPresentationStyle = UIModalPresentationFullScreen;
+            [self presentViewController:vc animated:YES completion:nil];
+        });
+    });
 }
 
 - (void)tabTapped:(UIButton *)b {
@@ -1204,5 +1228,51 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
             [MTAlertCenter showWithTitle:@"结果回传" message:ok ? @"你点了确定" : @"你点了取消"];
         }];
     }
+}
+@end
+
+@implementation MTDiagTextSheet
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [MTTheme bg];
+    CGFloat safeTop = 20;
+    if (@available(iOS 11.0, *)) safeTop = self.view.safeAreaInsets.top;
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(16, safeTop, w - 120, 44)];
+    t.text = @"hotd0g 诊断";
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textColor = [MTTheme text];
+    [self.view addSubview:t];
+
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    copy.frame = CGRectMake(w - 104, safeTop, 44, 44);
+    [copy setTitle:@"复制" forState:UIControlStateNormal];
+    [copy addTarget:self action:@selector(copyTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:copy];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(w - 60, safeTop, 44, 44);
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:close];
+
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(8, safeTop + 48, w - 16, h - safeTop - 60)];
+    tv.backgroundColor = [MTTheme bg];
+    tv.textColor = [MTTheme text];
+    tv.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+    tv.editable = NO;
+    tv.selectable = YES;
+    tv.text = self.bodyText;
+    tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:tv];
+}
+- (void)copyTapped {
+    UIPasteboard.generalPasteboard.string = self.bodyText ?: @"";
+    [self closeTapped];
+}
+- (void)closeTapped {
+    [self.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+    if (self.navigationController) [self.navigationController popViewControllerAnimated:YES];
 }
 @end

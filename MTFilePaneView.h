@@ -46,6 +46,7 @@
 @property (nonatomic, copy) NSString *peerDirectory;   // 另一栏当前目录（判「同目录不能移动」）
 @property (nonatomic, copy) NSString *mtZipReturnPath;   // 退出压缩包时回到这里
 @property (nonatomic, copy) NSString *mtZipTempPath;     // 兜底解压出的临时目录
+@property (nonatomic, copy) NSString *mtLastListError;   // 最近一次读目录失败的原因（EPERM 之类），供顶栏显示
 
 - (void)reloadData;
 - (void)gotoPathString:(NSString *)path;

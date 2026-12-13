@@ -18,3 +18,7 @@ BOOL MTHotdGrant(NSString *path);
 void MTHotdGrantRoots(void);
 /// 供设置页显示
 NSString *MTHotdStatusText(void);
+/// shim 内部日志（最近 300 行），用于定位「连上了但授权失败」这类问题
+NSString *MTHotdLogText(void);
+/// 逐步骤自检：identity / connect / status / grant / readdir，返回可直接展示的多行文本
+NSString *MTHotdSelftest(void);

@@ -1,1 +1,715 @@
-{"latest":102036,"latestVersion":"1.2.0-36","package":"com.lgyz.mtfile","versions":[{"build":102036,"version":"1.2.0-36","date":"","notes":"iOS 17 / 18 兼容准备：网页预览的兼容内核改成按类存在性软引用（UIWebView 在 18 上随时可能被摘掉），系统里没有这个类时不再静默黑屏，而是直接提示「只能交给 Safari」；环境信息行（关于 / 反馈）前置显示当前 iOS 版本，方便在 17/18 上定位差异；私有 API（LSApplicationWorkspace / LSApplicationProxy / 图标服务）本来就全部走 NSClassFromString 软链接，本次补了缺失时的兜底文案。功能与上一版一致，作为 17/18 真机验证的基线包。"},{"build":102035,"version":"1.2.0-35","date":"","notes":"压缩：密码输入框真正生效——自研 zip 打包内核新增传统 ZipCrypto 加密（12 字节加密头 + 三键 CRC 混淆），不再落到设备上根本不存在的 zip -P 命令，加密包在 Windows/macOS/7-Zip/MT 安卓版都能正常解；7z 加密在没有 7z 命令时会给出明确提示（缺 p7zip），不再是一句「无法启动压缩命令」。 压缩到另一窗口路径：选项目标目录终于真的指向副窗口——勾上开关但副窗口和当前目录相同时会直接说明原因，不再静默压回原目录。 加密压缩包口令流程：打开加密包时请求密码（输错会提示重试），点取消仍然可以浏览包内文件名；真正解压或预览具体文件时再问一次，取消就跳过这一项。 压缩包内条目长按新增「解压到当前目录」（输出到 当前目录/压缩包名/包内相对路径，与安卓 MT 一致）与「解压到…」（目标目录可编辑，也能一键用副窗口目录）；包外两列菜单里临时的「测…"},{"build":102034,"version":"1.2.0-34","date":"2026-12-05","notes":"修复 HTML/网页预览整页全黑：越狱环境下 WKWebView 的 WebContent 进程起不来时不报错，只给一张黑屏。现在加双引擎——WK 2.2 秒无结果、正文为空或渲染进程崩溃，自动切 UIWebView 同进程兼容模式重载；两者都失败会给出可操作提示，并可一键复制到临时目录交给 Safari。打开方式里点开大文件（默认 4MB 以上，mt_bigfile_warn_mb 可调）会先询问是否继续，避免整份读进内存闪退。"},{"build":102033,"version":"1.2.0-33","date":"2026-12-05","notes":"修复开屏教程每次都弹：教程结束时没有写入「已看过」标记，导致 mt_tut_welcome_done 永远为空。现在无论走完还是点「退出整个教程」都会记账，之后只在手动点侧栏「教程」时出现。"},{"build":102032,"version":"1.2.0-32","date":"2026-12-05","notes":"教程修正：步骤按钮改为深灰底白字（MT 主题下 accent 是白色，原来白底白字看不见）；三套教程都新增「自带安卓同款返回箭头」一步，会直接打开「返回指示器」设置页并整屏放行，让用户当场打开开关、拖滑块操作一次。"},{"build":102031,"version":"1.2.0-31","date":"2026-12-05","notes":"新增丝滑引导教程系统：侧栏安卓机器人面板恢复「教程」入口，可三选一（新手引导 / 1.0→1.2 升级 / 扩展与 iCloud 速览）；首次启动自动弹一次，完成或退出后不再自动出现；高亮挖洞随目标控件形变、卡片弹簧重定位、右上角「跳过教程」可退出整段或只跳过当前功能；新手引导会先问是否用过安卓 MT，然后只讲差异或逐个功能带操作。新增 iCloud 长按项「上传到 iCloud（并删除本地文件）」，仅对 iCloud 容器内已完整下载的文件出现。"},{"build":102030,"version":"1.2.0-30","date":"2026-11-29","notes":"新增 PreferenceLoader 模拟器：扫描 /var/jb/Library/PreferenceLoader/Preferences 与 PreferenceBundles，解析 Root.plist 的 PreferenceSpecifiers（分组/开关/滑块/列表/文本框/子面板），按 bundle→分组映射到侧栏「偏好设置」，读写各自 defaults 域并广播 prefsChanged；新增出厂扩展「液态玻璃引擎」。"},{"build":102029,"version":"1.2.0-29","date":"2026-11-29","notes":"新增出厂扩展「液态玻璃引擎」（com.lgyz.mt.ext.liquidass）：随包携带 libsubstrate + liquidass.dylib，启动时自动加载，LGLiveBackdropView / LGInjectGlass 全 App 可用；玻璃适配器增加扩展目录与 App 内 MTextensions 兜底路径。修返回指示器滑块不保存（拖动即写盘 + 去抖刷新）。"},{"build":102028,"version":"1.2.0-28","date":"2026-11-29","notes":"修返回指示器设置页滑块不保存：拖动过程中即写入偏好并 0.2s 去抖刷新（同时补 TouchCancel），退出页面再兜底同步，重进不再回默认值；拖动时指示器即时生效。"},{"build":102027,"version":"1.2.0-27","date":"2026-11-29","notes":"右缘返回默认开启并在设置页加了开关（rightEdge）；修 AndroidBack 老 bug：指示器宽度归零时贝塞尔曲线退化成贴边竖线，描边留下一条白线，现改为宽度≤0.01 直接清空 path。"},{"build":102026,"version":"1.2.0-26","date":"2026-11-29","notes":"AndroidBack 1.1.7 改为源码级移植进 App（MTAndroidBack.m）：保留原版 overlay 窗口、边缘手势与波浪绘制，去掉 substrate hook 依赖；不再打包 dylib，也不再要求 ellekit，未越狱环境同样有手势与波浪。"},{"build":102025,"version":"1.2.0-25","date":"2026-11-29","notes":"撤掉 App 自绘的窗口级波浪（1.2.0-24 画成一坨黑弧），改为随包内置 AndroidBack.dylib（1.1.7，出厂扩展）：启动时注入本进程，手势/波浪/外观全由它负责，只作用于 MTFile，返回动作仍由 App 处理。"},{"build":102024,"version":"1.2.0-24","date":"2026-11-29","notes":"安卓风格返回指示器完全内置：窗口级左缘手势 + 波浪，覆盖目录返回、面板/侧栏关闭、模态与编辑器退出，不再依赖 AndroidBack 插件；默认开启，默认值可关。外观参数继续读 com.local.androidback 偏好。"},{"build":102023,"version":"1.2.0-23","date":"2026-11-28","notes":"回退文本编辑器的大文件分块模式（1.2.0-22 打开大文件全黑），恢复整读逻辑；扩展市场失败弹窗新增底层自检（DNS + 直连 443），并正确上报 mtnethelper/curl 的失败原因与退出状态。"},{"build":102022,"version":"1.2.0-22","date":"2026-11-28","notes":"扩展市场改用跨进程联网（mtnethelper），修复 iOS 16 上所有索引源都报“已断开与互联网的连接”；文本编辑器 >512KB 改为只读分块虚拟列表，按滚动动态加载、行号与滚动条按整篇行数计算。"},{"build":102021,"version":"1.2.0-21","date":"2026-11-28","notes":"长按菜单尺寸对齐安卓 MT（卡片宽度 72%→83%，内边距 18pt，最大 360pt）；全面屏手势条上方的增高区单独铺一层与底栏同色的背景，不再露出顶栏色；其它空白背景保持原样。"},{"build":102020,"version":"1.2.0-20","date":"2026-11-28","notes":"市场多源容错（Pages/jsDelivr 多 CDN/gitmirror 互备，索引和安装包都会自动换源），安装按钮改为高对比蓝底白字；.mtextra 现在能在文件管理器/安装入口直接识别安装；iCloud 未下载文件的属性大小改为走云端元数据并标注未下载；扩展页面统一从导航栏下沿开始排版；列表下半区与底栏同色，消除全面屏颜色割裂；终端改为隐藏输入 + 固定列宽渲染，去掉光标/选区错位；终端扩展首次使用会弹权限同意；打开方式新增扩展注入接口（mt_openWithItemsForPath:）。"},{"build":102019,"version":"1.2.0-19","date":"2026-11-28","notes":"新增 filza:// 链接接管（设置 → 接管 filza:// 链接，默认开）：filza://view|edit/路径 之类链接由 MTFile 打开并跳到对应目录，文件路径自动落到所在目录；关闭时尽量转发给已安装的 Filza，转发不出去给出提示。"},{"build":102018,"version":"1.2.0-18","date":"2026-11-27","notes":"修扩展自定义图标被当成整行大小绘制的问题（侧栏蓝色大块/图标重叠），自定义图标现在归一化到 24pt；demo 扩展重做 3D 演示（CoreAnimation，越狱环境不再黑屏）并按 iPhone 7 安全区重排；更新 demo 图标与扩展包。"},{"build":102017,"version":"1.2.0-17","date":"2026-11-27","notes":"把扩展市场入口固定加回来：侧栏「工具 → 扩展市场」常驻，扩展 hub 也加了市场行；索引拉不到时显示离线缓存/内置种子列表，不再白屏，并带重试。"},{"build":102016,"version":"1.2.0-16","date":"2026-11-26","notes":"修复越狱版没有真正 root 权限的问题：新增 mtrootd 常驻 root 文件服务（launchd 启动）与 setuid 助手文件操作模式，删除/改名/新建/复制/写文件/改权限/改属主遇到 EACCES 会自动走 root 执行；TrollStore 与沙盒 IPA 仍以 mobile 运行，没有 root 能力。"},{"build":102015,"version":"1.2.0-15","date":"2026-11-25","notes":"扩展崩溃保护：扩展导致闪退会被自动禁用并在下次启动提示，连续两次进入安全模式；类名/符号隔离，避免多扩展同名互串；新增 Lua 加载型扩展（沙盒版可用）；扩展信任开关，安装后询问，信任后可直接新建/删除文件。"},{"build":102014,"version":"1.2.0-14","date":"2026-11-23","notes":"扩展框架 v2.1：扩展包后缀改 .mtextra（普通 zip 不再解析，省算力）；包根没有 manifest.json 时自动扫子目录，一个包可装多个扩展；侧栏/扩展管理支持扩展自定义图标（manifest.iconImage 或包根 icon.png）。新增扩展权限：联网、调用终端都必须由用户在弹窗里手动允许一次，记在 NSUserDefaults，manifest 里写一句不算。新增 MTExtShellRun（走 /var/jb 的 bash/sh）与 MTExtNetRequest（带同意流程的 GET）。iCloud：暂停不再调用私有 stopDownloadingUbiquitousItemAtURL（它会把 .icloud 占位一起清掉，表现为文件消失）；下载中路径落盘，应用启动时清掉“下载了一半”的半成品。扩展管理/市场的安装改走 installArchiveAtPat…"},{"build":102013,"version":"1.2.0-13","date":"2026-11-22","notes":"调整：扩展市场的索引从 lgyz6767/cydia 迁到你实际在用的源仓库 lgyz6767/lgyz6767.github.io，位置 repo/ext/index.json（和 Packages、deb 同一个目录层级）。市场按 raw.githubusercontent → jsDelivr → lgyz6767.github.io 三条线路依次尝试，下载路径相对索引所在目录解析，旧格式里带 ext/ 前缀的写法也做了兼容，切仓库不会出现“能列出来但下载 404”。仓库侧同步搬了自动索引 CI（scripts/build_ext_index.py + .github/workflows/ext-index.yml），以后照样只往 repo/ext/<id>/ 放 zip，index.json 由 CI 生成。四个扩展（图形Python、2048、扩展能力演示、code-server…"},{"build":102012,"version":"1.2.0-12","date":"2026-11-22","notes":"调整：关于界面去掉「使用文档 mt.cc/guide」按钮。修复：装的扩展一多，点侧栏「扩展管理」要卡很久才出界面。原因是每次进页面都在主线程把所有扩展 dylib 逐个 dlopen 一遍做诊断，还要做两次（viewDidLoad + viewWillAppear）。现在列表先立刻出来，诊断放到后台队列跑完再刷新那一行；同时给诊断加了缓存（按 dylib 的修改时间与大小判断），文件没变就直接复用上次结果，第二次之后进页面基本是瞬间。扩展：仓库扩展市场上架 PyBlocks（图形Python，id com.lgyz.pyblocks）。修复：code-server 扩展 1.0.2 —— zip 解压不还原权限位时 node 文件在但不可执行，原来 isExecutableFileAtPath 判假就直接报“找不到 runtime/node”；现在发现文件存在但没执行位会先 chmod …"},{"build":102011,"version":"1.2.0-11","date":"2026-11-22","notes":"修复：deb 版点扩展里的「启动」仍提示“当前是沙盒环境，只能用 deb 版”。原因是宿主探测子进程能力时拿 /usr/bin/true 去 posix_spawn，iOS 根本没有这个文件，返回 ENOENT 被一律当成“被沙盒拒绝”，于是 rootless 装了 deb 也误报。现在改为先带 -MTExtSpawnProbe 参数跑一次自己的可执行文件（main 里见到该参数立即 return 0，不进 UI），能正常退出即判定可用；失败再依次试 /var/jb/usr/bin/sh、/var/jb/bin/sh、/bin/sh 等真实存在的程序。只有 EPERM/EACCES 才判为沙盒，且日志会写出具体 errno 与原因，不再一句笼统的“沙盒版”。新增：扩展市场不再需要手改 index.json。仓库加了 GitHub Actions（scripts/build_ext_inde…"},{"build":102010,"version":"1.2.0-10","date":"2026-11-22","notes":"新增：扩展市场。扩展管理页右上角多了「市场」按钮，打开后从 lgyz6767/cydia 仓库的 ext/index.json 拉取扩展列表（raw.githubusercontent.com 优先、jsDelivr 兜底），展示名称/版本/作者/分类/体积，一键下载 zip 并直接调用 MTExtV2Store 安装，装完自动刷新状态；已装的显示「已安装」，有新版则显示「更新」。已上架 2048、扩展能力演示、code-server 三个扩展（索引在仓库 ext/index.json，下架/新增只改这一个文件）。修复：市场页复用了扩展管理器同一套深色主题与弹窗，无独立网络依赖（NSURLSession 自带）。"},{"build":102009,"version":"1.2.0-9","date":"2026-11-22","notes":"修复：进 iCloud 目录必崩，这次真找到了。异常日志写得很清楚：NSInvalidArgumentException: data parameter is nil，栈是 MTFilePaneView cellForRow → MTCloudTask fetchSizeForPath → sizeCache → propertyListWithData。缓存文件不存在时 [NSData dataWithContentsOfFile:] 返回 nil，直接丢给 NSPropertyListSerialization 就抛异常，而 cell 配置每个未下载的云文件都会走这条，于是必炸。现在 data 为空就跳过、解析包 @try、fetchSizeForPath 整体再包一层兜底；元数据查询仍保持关闭。"},{"build":102008,"version":"1.2.0-8","date":"2026-11-22","notes":"修复：进 iCloud 目录仍闪退。根据你给的 crash.log，abort 的栈是 libdispatch → std::terminate / objc_exception_rethrow，也就是某个 dispatch block 里抛了 Objective-C 异常把进程带走了；对应的是逐个文件起的 NSMetadataQuery（未授权 ubiquity 容器时 startQuery 会直接抛）。现在整条元数据查询默认关闭，大小改读占位 plist 的 NSURLFileSizeKey，读不到就显示「大小未知」；代码里的查询路径保留但加了 ubiquityIdentityToken 判断、startQuery/stopQuery 的 @try，抛过一次就永久禁用。另新增未捕获 OC 异常日志：crash.log 里从这一版起会记录异常名、reason 和异常栈，下次再炸能直接看到…"},{"build":102007,"version":"1.2.0-7","date":"2026-11-22","notes":"修复：进目录/返回的「从上到下依次淡入」回来了——改成由 willDisplayCell 驱动，每行真正上屏时才淡入，行距全程不变，也不会叠到复用的错误 cell 上（动画窗口内滚动即停止）。修复：进 iCloud 目录闪退——原来大目录会触发几百上千个 NSMetadataQuery，每个都带线程与 runloop 源，直接把进程撑爆；现在同时最多 3 个查询，超限只用占位信息，查询结果读取前先冻结更新，整个回调加异常保护。新增：宿主进程 API（MTExtProcessHost，posix_spawn + 流式输出 + 超时 kill + 端口探测），扩展可以起外部可执行文件；仅 deb 版可用，IPA/TrollStore 沙盒版返回不可用。新增：VS Code（code-server）扩展——在设备上原生跑 code-server，WKWebView 打开，见单独的扩展 deb。"},{"build":102006,"version":"1.2.0-6","date":"2026-11-22","notes":"修正：刷新/进目录的进场动画改回原本的纯淡入（不再位移），行距在动画期间保持不变；同时修掉动画被叠到错误文件上的老 bug——原来取的是 reloadData 瞬间的 visibleCells，cell 还没跟新数据绑定，文件少时看不出、文件多就乱；现在先记 indexPath、等布局完成再按 indexPath 取 cell，并用代次号丢弃过期的动画请求。回退：多选的行右移 + 勾选框 + 底栏滑动那套整体撤掉，恢复原来的整行高亮与底栏旋转淡入。更换：图片编辑的裁剪改为 TOCropViewController（MIT 开源，手势裁剪/旋转/比例）；改亮度闪退修掉（共用一份 CIContext、只在 1280px 预览图上实时滤镜，保存时才对全分辨率应用一次）。新增：关于页底部「使用文档 mt.cc/guide」按钮，点开直接跳 Safari；正文链接也可点。新增：2048 小游戏扩展（…"},{"build":102005,"version":"1.2.0-5","date":"2026-11-22","notes":"新增：关于页加 QQ 反馈群二维码（群 1137296245），捐赠页换成微信收款码；崩溃日志落盘到 /var/mobile/Documents/MTFile/crash.log，关于页给出路径。新增：打开方式增加「应用」与「扩展」两栏，第三方 App 图标按 iOS 圆角曲率裁成蒙版，点 App 时先把文件放进目标 App 的 Documents/Inbox 再拉起它（不再只是打开应用而不带文件）。新增：图标编辑器（裁剪/任意角度旋转/亮度/饱和度/撤销/一次导出全套图标尺寸）与视频编辑器（区间裁剪/旋转/导出）。新增：多选按 MT 官方做法重做——文件行右移让出勾选框、底栏图标左右滑入并错开。新增：压缩包内图片条目直接显示缩略图（读包内数据，带缓存）。新增：iCloud 文件大小落盘缓存，进目录先显上次真实大小，后台 NSMetadataQuery 校准后再更新；新增：扩展可在 man…"},{"build":102004,"version":"1.2.0-4","date":"2026-11-22","notes":"修复：扩展详情页列表段共用 reuseIdentifier，开关行被复用后污染其它段（侧栏页面出现开关、开关项串位），改为每段独立标识并复位 accessory；备用位置加载成功却仍标「加载失败」，现在分「已加载（备用位置）」与真正的失败两态。修复：图片编辑栏 7 个按钮总宽超过竖屏宽度（464pt > 375pt），改为按屏宽均分，横竖屏都放得下。修复：打开方式列出的第三方 App 改用 LaunchServices 的 applicationsForOpeningResource: 判定能打开该文件的排前面，图标裁成圆角，点击启动加了异常保护并修正 block 里访问已释放字典导致的闪退。"},{"build":102003,"version":"1.2.0-3","date":"2026-11-22","notes":"修复：扩展加载时回退位置已有旧副本导致只报「复制失败」不继续加载（现在先删旧副本再拷，拷不动也照样尝试 dlopen），重装扩展会连带清掉 App 包内的旧副本，扩展可以更新自己；打开方式的第三方 App 改为全部列出（能打开该类型的排前面），图标走 Assets.car 私有接口取，不再出现空白方块。图标改用官方 SVG 预渲染的 PNG，iCloud 云盘 / 编辑器图钉 / 重做箭头恢复正常。新增：图片查看器信息面板（尺寸/色彩空间/DPI/设备/拍摄参数/GPS）与真实像素旋转、水平垂直翻转、同目录左右滑动连续浏览；图片编辑旋转翻转保存后不再丢方向。压缩包新增「带密码解压」（libarchive 口令，支持 AES/ZipCrypto）与「测试压缩包」（逐条目 CRC 校验）。随包附带扩展开发文档与模板扩展。"},{"build":102002,"version":"1.2.0-2","date":"2026-11-22","notes":"图标换成官方 MT 的矢量原图：侧栏 iCloud 云盘 / 内部储存 / 终端 / 返回指示器，文本编辑器顶部图钉、上一步、下一步（由上一步左右镜像复用同一路径）、画笔；捐赠页上方新增微信支付与支付宝品牌方图标；补入反选图标备用。"},{"build":102001,"version":"1.2.0-1","date":"2026-11-22","notes":"1.2 第一波（功能）：打开方式新增第三方 App 分组，按文件类型枚举能打开它的 App，点了直接把文件交给它；新增 Dylib 反编译，解析 Mach-O/fat 结构、依赖库、符号、字符串并对 __text 做 AArch64 反汇编；扩展管理新增按格式禁用编辑器（同一文件类型被多个扩展抢时可只关某一个）；三点菜单过滤支持关键字、!排除、/正则、!/正则排除；新增跳转路径；多选新增反选与类选；工具面板新增 MD5/SHA1/SHA256 文件校验。"},{"build":101024,"version":"1.1.0-24","date":"2026-11-22","notes":"扩展注入页的导航栏改为不透明（barTintColor 跟主题背景），并把页面交给导航栏下方布局：能力总览推到主题/动效页也不会再被顶栏盖住；演示扩展 zip 同步更新到 1.0.3。"},{"build":101023,"version":"1.1.0-23","date":"2026-11-22","notes":"扩展管理不再把“备用位置加载成功”误报成加载失败：成功即打绿勾，只有真的 dlopen 失败才报黄警告，详情页单独标注实际加载路径。扩展页统一从导航栏下沿开始排版（edgesForExtendedLayout=None），演示扩展的首页大标题、文件浏览器面包屑、主题/动效页不再被顶栏盖住。"},{"build":101022,"version":"1.1.0-22","date":"2026-11-22","notes":"修复 IPA 版装 v2 扩展后 dlopen 报 file system sandbox blocked mmap()：加载改为原地→临时目录→Caches→App 包内→/var/jb Caches 逐路径回退，每处自动 chmod+ldid 重签；诊断页逐条列出每个路径的失败原因，并在被沙盒拦截时直接提示改用 deb 版。"},{"build":101021,"version":"1.1.0-21","date":"2026-11-22","notes":"扩展体系全部切到 v2：扩展管理只列 v2 扩展（manifest framework v2.0.0），安装 zip 后自动 chmod+ldid 重签 dylib，再扫侧栏；每个扩展带加载诊断，dlopen 失败/缺 MTCreateExtension/未签名都直接写明原因。侧栏扩展入口改用 v2 数据源，装了就能看到；扩展面板按扩展分组列 sidebar.items。旧 v1 扩展框架（管理入口、Extensions 目录、长按菜单注入、执行器）全部删除。"},{"build":101020,"version":"1.1.0-20","date":"2026-11-21","notes":"iCloud 下载进度改成单向缓动：系统百分比来回抖也不会带着进度条跳，小文件从 22% 一路爬到满，不再瞬间跳 100。打开方式新增「IPA 功能」磁贴；IPA 详情重做，补可执行文件/包内文件数/内嵌描述文件签名与到期，弹窗改弹簧缩放入场、图标弹跳、键值行逐条滑入，底部按钮带方形波纹。侧栏占用条固定蓝色（不再随用量变橙）。长按菜单：文件夹的「打开方式 / 分享」置灰，两栏同目录时「移动」置灰。编辑器只有改过内容才亮「保存」，没改动时置灰；撤销/重做按可用性亮灭。三点菜单默认改走自绘安卓抽屉，菜单行加方形波纹并从右逐条滑入；刷新也会让文件从上到下依次出现。侧栏安卓机器人、账号面板行、安卓弹窗底部按钮补上方/圆形波纹。附带一个可安装的演示扩展 MTExtDemo：侧栏分类、四个自绘页面、调宿主主题/波纹/弹窗/HUD、自带 zip 解析、接管 Markdown 编辑器。"},{"build":101019,"version":"1.1.0-19","date":"2026-11-21","notes":"iCloud 下载进度不再中途跳满：百分数统一 0~1 与 0~100 两种口径，完成必须有实据（字节数达到总大小，或系统 100% 且已落盘过半），不再“文件一存在就 100%”。压缩包预览记住每个目录的滚动位置，退出压缩包回到原处。写入压缩包改成尾部追加条目（不解压整包），复制/移动进压缩包不再失败。副窗口长按菜单方向翻转成「<-复制 / <-移动」。打开方式补齐安卓 MT 的内置功能：Xml（AXML 解析）、Dex（类列表）、Arsc（资源字符串/条目）、Apk 信息（manifest 键值+权限）、Apks（分包列表）、Linux 脚本（查看/运行）、查看字体（CoreText 预览）、导入签名（mobileprovision/p12）、插件信息（deb/dylib/plist）、网页功能、Svg 功能、点九编辑（边框标记可改可存）。"},{"build":101018,"version":"1.1.0-18","date":"2026-11-21","notes":"三块面板按安卓 MT 重做：属性改成弹窗（名称/目录/类型/大小/修改时间/权限/所有者/用户组/文件数/文件夹数，底部更多可改修改时间、chmod、chown）；工具改成竖排单列卡片（文件分割、文件合并、加密、解密、交换文件名、创建软链接、创建快捷方式、导出文件列表，合并与交换需选中 2 项以上，更多工具保留 root 命令/哈希/压缩/脚本）；打开方式改成标签页（内置/系统建议/文本/图片/视频/音频/全部）+ 三列图标网格，支持搜索过滤与系统打开菜单。修设置页搜索框被列表覆盖点不到的问题（scroll 起点改到搜索条下方）。"},{"build":101017,"version":"1.1.0-17","date":"2026-11-21","notes":"云文件大小改由 NSMetadataQuery 提供（NSMetadataItemFSSizeKey），不再用 resourceValues：resourceValues 对 .icloud 占位返回的是占位文件自身大小（几百字节），这就是“大小是错误数据”的来源。同名文件用父目录名二次过滤，避免串到别的目录；查询 3 秒无结果才退回占位 plist 的 NSURLFileSizeKey，仍取不到就显示“大小未知”，绝不显示假数字。下载进度也优先用元数据里的 NSMetadataUbiquitousItemPercentDownloadedKey，其次占位 plist、已落盘/总大小、最后时间缓动估算。"},{"build":101016,"version":"1.1.0-16","date":"2026-11-21","notes":"云下载进度不再 0→100 假跳：优先读 NSURLUbiquitousItemPercentDownloadedKey，其次读 .icloud 占位 plist 里的历史百分比，再其次用已落盘/总大小算；系统什么都不给时按时间缓动估算、封顶 90%，只有真实文件落盘才置 100。云文件大小同理：先读占位 plist 的 NSURLFileSizeKey / NSFileSize（未下载时唯一可靠的元数据来源），再退回 resourceValues。文本编辑器行号重做：按 layoutManager 的 lineFragment 找出每个“逻辑行首行”的真实 y，自动换行后行号不再按固定行高堆叠（之前一行长文本旁边会出现 1/2/3 三个行号，看起来像被拆成三行）。"},{"build":101015,"version":"1.1.0-15","date":"2026-11-21","notes":"自动换行改回默认开启并真正修好：之前只改 textContainer 宽度，已写入的段落样式 lineBreakMode 仍是 Clipping，等于永远不换行；现在切开关会重建属性（重跑语法高亮），换行时 widthTracksTextView=YES 让 UIKit 正确扣除 inset 与 lineFragmentPadding。iCloud 未下载行不再把图标画成云：左侧仍是文件类型图标，右侧才放徽标。新增 MTCloudTask：未下载时联网取真实文件大小，点击开始下载（不自动打开），云徽标变成蓝色圆环+中间百分比，行副标题显示“已下载/总大小”；点圆环暂停（中间变 SVG 实心 ▶），再点继续。修“..”行被复用 cell 带上云徽标的问题（父级行显式清空 accessoryView）。关于页捐赠图标换回大拇指 hand.thumbsup.fill。"},{"build":101014,"version":"1.1.0-14","date":"2026-11-21","notes":"顶栏/底栏图标加“二次缩放”（设置 mt_icon_scale2，0.6–1.6x），缩放显式绕图标中心：先把 imageView 的 anchorPoint 钉成 (0.5,0.5) 再保存 center，解决绕左上角缩放导致的整体偏移。长按菜单与工具面板的每一项加安卓点按波浪（MTMaterialRipple，裁剪到圆角）。长按振动改 CoreHaptics 自定义强度（设置 0–100%，0 关闭），不再只有 Light/Medium/Heavy 三档；滑动滑块即时试手感。关于页“推荐教程”换成“捐赠”。设置页顶部加固定搜索框：按分组标题过滤，点结果直接滚到对应项并高亮闪现。新增多语言：默认跟随系统，可选简体中文/English，英文环境运行时翻译主界面文案（按钮、菜单、设置、弹窗），改语言后重启生效。文本查看器默认不再自动换行（一行就是一行，超宽横向滚动），并修正换行容器宽度没扣 …"},{"build":101013,"version":"1.1.0-13","date":"2026-11-21","notes":"iCloud 灰行终于能显示了：列表原来自己读目录再过滤点开头的文件，把 .name.ext.icloud 占位当隐藏文件整条丢掉；现在改走 MTFileStore 枚举，占位按真实文件名列出、整行灰、点击才实验性下载失败提示去“文件”App。deb 安装收敛成一条链：root 助手 + shell（真机实测唯一能吃下 dpkg 的路径）→ argv 直连兜底 → sudo → 普通。遇到 dependency problems 自动重试 --force-depends，并把依赖原文留在日志里。诊断改用 id -ru（真实 uid），不再用会被 setuid 位骗到 0 的 id -u。"},{"build":101012,"version":"1.1.0-12","date":"2026-11-21","notes":"修 dpkg 报「所请求的操作需要超级用户权限」的真正原因：setuid 只让 euid 变 0，ruid 仍是 mobile，而 dpkg 判断权限用的是 getuid()。mtroothelper 改为无条件 setgid(0)+setuid(0)（把 ruid/euid/suid 全设为 0），并在 ruid 不为 0 时直接报错退出。更新日志恢复完整历史：包内 version.json 之前只写最近 10 版，导致 1.0.0-1xx 全部看不到，现在保留最多 400 版、notes 截断放宽到 400 字。"},{"build":101011,"version":"1.1.0-11","date":"2026-11-21","notes":"修包信息页「终端安装」仍报 dpkg: requested operation requires superuser privilege：编辑页走自己的执行函数，之前只试 root 助手，现在与主界面一致走 root 助手 → sudo -n → 普通权限，命令尾改为 rc=$?; exit $rc 真实回传退出码；失败时用助手跑 id -u 实测并提示 chown/chmod 修复命令。安卓弹窗改为在 viewDidAppear 里做入场动画：卡片从屏幕下方推上来、黑色遮罩原地渐显（之前在 viewDidLoad 做动画被呈现过程吞掉，只剩关闭动画）。长按菜单「工具」不再跳到属性，改为真正的工具面板（root 命令、MD5/SHA1/SHA256、压缩为 zip、查看压缩包、Filza 脚本）。属性页文件夹现在会后台递归统计大小与文件/文件夹数量。"},{"build":101010,"version":"1.1.0-10","date":"2026-11-21","notes":"修「deb 终端安装报 dpkg: 所请求的操作需要超级用户权限」：之前命令结尾是 echo，退出码恒为 0，把失败吞掉了；现在用 rc=$?; exit $rc 真实回传。安装改为四路：root 助手 argv → root 助手 shell → sudo -n → 普通权限，并在失败时用 root 助手跑 id -u 实测 euid，明确提示「助手没有 setuid 位」以及修复命令。终端启动时若处于越狱但无 setuid 助手，也会打印同一句修复提示。"},{"build":101009,"version":"1.1.0-9","date":"2026-11-21","notes":"iCloud：列表识别 .name.ext.icloud 占位，未下载的文件显示为真实文件名、整行变灰并带 icloud 下载图标；点击时先走实验性下载（最多等 20 秒），成功自动打开，失败提示「请手动在“文件”app内下载」。安卓弹窗：卡片从屏幕下方推上来，黑色遮罩改为原地渐显，不再整体上滑。deb 安装：dpkg-deb 改用 --root-owner-group 打包，postinst 改为先 chown 再 chmod 4755（chown 会清掉 setuid，之前顺序反了导致助手没有 setuid 位）；安装改为 root 助手 argv → root 助手 shell → 普通权限 三路尝试并输出完整记录。终端：fork 后不再访问 Objective-C 对象（环境变量、路径全部提前算好），修掉在终端里执行外部二进制时闪退的问题。"},{"build":101008,"version":"1.1.0-8","date":"2026-11-21","notes":"越狱 + TrollStore 同时存在的场景修正：/var/jb 若是指向 .jbroot- 的软链（roothide），解析真实前缀后识别为 ROOTHIDE，不再误判 ROOTLESS；TrollStore 安装判定与越狱判定解耦，双环境下关于页显示如「ROOTLESS · root · TrollStore 签名」。"},{"build":101007,"version":"1.1.0-7","date":"2026-11-21","notes":"新增万用版 IPA：一个包自适应运行环境。启动时实测 /var/jb（rootless）、.jbroot-（roothide）、/usr/bin/dpkg 等（rootful）、TrollStore 容器与平台权限，全都没有就按纯沙盒跑；worse_query 满足条件（iOS 26/27 + App Group）时自动启用 WQ 授权，不满足就退回普通沙盒访问。deb 安装按设备是否有 dpkg 决定显示与否。关于页与侧栏的环境标签改为运行时实测（SANDBOX / TROLLSTORE / ROOTLESS / ROOTHIDE / ROOTFUL），不再用编译期常量。"},{"build":101006,"version":"1.1.0-6","date":"2026-11-21","notes":"WQ 文件同款漏洞版改名（口误为 QW）：独立包名 com.lgyz.wqfiles、显示名 WQ 文件，与 TrollStore 版分开安装。按 worse_query 原理（Taj C / forcequitOS，参考 kolbicz/WQFiles）实现沙盒授权：container_query 取 part=3 的 Library/Caches token，取之前把 App Group 的 Caches 换成指向目标的软链接，消费 token 后复原，列表被拒时自动授权重试；仅 iOS 26/27 有效，需要 App Group 权限。越狱版终端 root 与 TrollStore 版砍 deb 安装保持上一版。"},{"build":101005,"version":"1.1.0-5","date":"2026-11-21","notes":"TrollStore 版砍掉 deb 安装：长按 deb 只留「包信息」，编辑页也只剩「保存」，严格按设备上有没有 dpkg 判断（无 dpkg 一律隐藏）。越狱版终端加 Filza 同思路 root：pty 直接 exec setuid 助手 mtroothelper，助手 setuid(0) 后 exec shell，提示符变红色 mt#；「⋮」菜单可切换 root / 普通用户重启。新增 QW 文件同款漏洞版，与 TrollStore 版分开打包（独立包名 com.lgyz.qwfile、显示名 QW 文件），并提供 qwroot 提权助手接入点。"},{"build":101004,"version":"1.1.0-4","date":"2026-11-21","notes":"修 iPhone 7/8（20pt 状态栏、无刘海）顶栏偏高：顶栏高度与文字块改用固定 pt（默认 56、底边 2、统计行 16、间距 2、路径行 20），不再整体乘 DPI 缩放，文字/图标贴到截图位置。修 deb 包信息页闪退：ar/tar 头解析改为定长字节解码（原来 stringWithUTF8String 读未终止的 60/512 字节头会越界），并整体加 @try 兜底与「关闭」按钮。修终端退出码 -1「无法启动 /bin/sh (2)」：新增 shell 探测（/var/jb/usr/bin/bash → /var/jb/bin/sh → /bin/sh …），安装 dpkg 改为 argv 直接执行（不经 shell），root 助手也按真实 shell 调用。"},{"build":101003,"version":"1.1.0-3","date":"2026-11-21","notes":"deb 包信息页新增「选择图标图片」：选一张图自动裁成 128×128 PNG，写进 data.tar 的 Library/Application Support/MTFileIcons/<包名>.png，并把 control 的 Icon 改为安装后的 file:// 绝对路径；支持 gz/xz 的 data.tar，bz2 会明确提示。Sileo 源里的 com.lgyz.mtfile 条目改为使用 MT 应用图标。"},{"build":101002,"version":"1.1.0-2","date":"2026-11-21","notes":"顶栏内容整体下移（底部留白 8→4pt）；关于弹层里「MT 管理器 + 版本号」文字块改为与左侧图标垂直居中对齐。长按菜单新增 deb 专用项：包信息（可改包名/插件名/版本/描述/图标，回写 control 并重建 deb，原包留 .mtbak）、终端安装（rootless/roothide 自动找 dpkg，输出可拷贝）、Sileo 安装（复制到 Documents 后走“打开方式”推给 Sileo）。"},{"build":101001,"version":"1.1.0-1","date":"2026-11-21","notes":"版本号进入 1.1.0 线。底栏底色改为直接取文件列表的实际背景色（不再经过 bottomBarColor 映射），随主题刷新同步。压缩分卷改为内建实现：先正常打包到临时文件，再按分卷大小切片为 .001/.002…，不再调用设备上并不存在的 zip -s / 7z -v 命令（之前点执行直接报错）。"},{"build":171,"version":"1.0.0-171","date":"2026-11-21","notes":"顶栏重排：三条杠/路径/三点改为从顶栏底边向上量固定像素（下边距 8、统计行 16、间距 2、路径行 22），顶栏高度按“安全区 + 两行文字 + 底部留白”兜底，不再用内容区中点算偏移；安全区取 max(safeArea, 状态栏) 而不再取 min，刘海机型上整条不会再被顶出屏幕。图标光学尺寸修正：加号不再放大（视觉偏大），左右箭头补到 1.45 倍、上下箭头与三点 1.12 倍，与同排图标齐平。"},{"build":170,"version":"1.0.0-170","date":"2026-11-21","notes":"修图标模式分段控件：选中药丸原来是白色（MT 主题的 accent 就是纯白，文字看不见），改为固定蓝色 + 白字。底栏配色改为与文件列表同色（MTTheme cell），不再比列表深一档。补上缺失的 SVG「加号」路径（原来回退到系统细线 plus，和粗笔画图标不搭），并给 plus/fab_plus 加 1.3 倍光学补偿。"},{"build":169,"version":"1.0.0-169","date":"2026-11-21","notes":"新增内置 MCP 服务（侧栏「MCP 服务」）：JSON-RPC 2.0 over HTTP，支持 initialize / tools/list / tools/call，提供 fs_list、fs_read、fs_write、fs_mkdir、fs_delete、fs_move、fs_stat、fs_search 八个文件工具；页面显示本机/局域网地址，可启动停止、改端口（默认 8737），右上角帮助/工具列表。长按两列菜单按安卓 MT 截图重排：卡片宽度收窄到约 72% 屏宽（240–320pt），行高 44，图标 22pt 统一缩放，文字 16pt，图标与文字间距 14pt，去掉顶部提示行，圆角 8。"},{"build":168,"version":"1.0.0-168","date":"2026-11-21","notes":"重构图标渲染：内置 SVG 解析器补上椭圆弧（A 命令）转贝塞尔，修复带圆角图标“穿模”；24 网格图标统一按 viewBox 缩放居中，不再按笔画外框撑满，大小更一致。设置新增「图标模式：SVG 解析 / PNG 图片」，PNG 模式优先用包内 mt_action_*.png 模板着色，无对应图片时自动回退 SVG。切换后重启生效，图标大小调节仍保留。"},{"build":167,"version":"1.0.0-167","date":"2026-11-20","notes":"Credits 补上 jailbreakdotparty/Filos 与 owngoal-dev/Fila 两个项目。"},{"build":166,"version":"1.0.0-166","date":"2026-11-20","notes":"IPA 详情「目标系统」改为「编译 SDK」（取 DTSDKName）；压缩面板「APK 模式」改名「IPA 模式」；plist 查看器展开项按层级缩进；Credits 增加 Filza/FilzaEscaped；侧栏顶栏按遮罩同比例合成，与外层顶栏视觉一致；已安装应用页去掉导航栏，消除双顶栏。"},{"build":165,"version":"1.0.0-165","date":"2026-11-20","notes":"新增 Root 提权助手（deb 装 setuid mtroothelper）+ Filza 脚本兼容，入口在长按「工具」菜单；侧栏扩展收成一个入口（内部 dylib 扩展 / Filza 脚本）；更新日志新版本在上；关于去掉登录、加 Credits；修复压缩包套娃退出后掉进临时目录；压缩包内可编辑并询问写回、可复制/移动进包；iCloud 与「我的 iPhone」不再显示容量；符号链接显示 ->。"},{"build":164,"version":"1.0.0-164","date":"2026-11-20","notes":"侧栏内顶栏背景改用与主顶栏相同的 topBarColor（随自定义主题/深浅色同步），不再固定 #1E1E1E。"},{"build":163,"version":"1.0.0-163","date":"2026-11-20","notes":"“我的 iPhone”应用文件夹改成“文件”App 样式（文件夹图标右下角叠小号 App 图标，不再是行尾独立图标）；更新检查改成跨进程联网：本进程失败后由内置 mtnethelper（或用系统 curl/wget）以独立进程联网并回传，越狱版不再受主进程网络权限限制。"},{"build":162,"version":"1.0.0-162","date":"2026-11-20","notes":"“我的 iPhone”应用文件夹改成“文件”App 样式：文件夹图标右下角叠小号 App 图标；越狱版签名按 TrollStore 权限集重写（补 application-identifier、files 全路径读写、canmaplsdatabase、CommCenter data-allowed-write，去掉 skip-library-validation）修复联网。"},{"build":161,"version":"1.0.0-161","date":"2026-11-20","notes":"压缩：除 zip 外不再依赖设备上的 7z/tar 命令，内置 libarchive 写包（7z/tar/tar.gz/tar.bz2/gzip）+ liblzma（tar.xz/xz），菜单去掉不可用的 tar.zst/tar.lz4；压缩完成自动刷新一次并从上到下出现，新文件名显示绿色，进入/退出/打开压缩包/重命名/重启后恢复；应用图标改用 UIImage 私有接口+包内 png 多路回退；更新检查增加 jsDelivr 多线路与 raw.githubusercontent/gitmirror 镜像，并回显真实错误。"},{"build":160,"version":"1.0.0-160","date":"2026-11-20","notes":"iCloud 云盘不再空白：先解析 com~apple~CloudDocs 符号链接，再回退到 group.com.apple.CloudDocs 的 File Provider Storage；补 entitlements（container-required=false、storage.MobileDocuments、network.server）与本地网络用途说明/Bonjour，远程管理与更新检查可用。"},{"build":159,"version":"1.0.0-159","date":"2026-11-20","notes":"“我的 iPhone”应用文件夹右侧显示应用图标（按下标取 iconDataForVariant，圆角贴在行右下角）；HTML 中 <style> 的 CSS 与 <script> 的 JS 分别按 CSS/JS 规则着色（注释、字符串、属性、关键字、数字、函数调用），不再只高亮标签。"},{"build":158,"version":"1.0.0-158","date":"2026-11-20","notes":"真正修复“我的 iPhone”没有应用目录：157 里追加应用文件夹的代码被放进了压缩包列表方法 reloadVirtualZip（从没在真实目录执行），现移到 reloadData；HTML 高亮上限放宽到 3MB，兼容内嵌 base64 的单文件 HTML。"},{"build":157,"version":"1.0.0-157","date":"2026-11-20","notes":"修复“我的 iPhone”不显示应用数据目录：共享判定改用 supportsOpenInPlace/LSApplicationRecord（原来查 Info.plist 的 LSSupportsOpeningDocumentsInPlace 恒为 nil），显示名优先用 FPAppMetadata 自定义名；HTML/XML/CSS 高亮改为正则整体着色（标签名、属性名、属性值、注释、实体），并放宽大文件上限、在 viewDidAppear 再刷一次。"},{"build":156,"version":"1.0.0-156","date":"2026-11-20","notes":"修复侧栏「我的 iPhone」点了没反应：根目录改为读取容器 metadata 里的 MCMMetadataIdentifier 定位 FileProvider 本地存储（原实现拿 UUID 目录名去匹配，永远匹配不上，回退到 /var/mobile，和当前目录相同所以看起来没反应）。"},{"build":155,"version":"1.0.0-155","date":"2026-11-20","notes":"“我的 iPhone”按文件 App 同款方案实现：根目录是真实的 FileProvider 本地存储，列表里再虚拟挂载各应用共享的 Documents 文件夹（只显示非空、同名去重），在应用文件夹里“上级”直接回到我的 iPhone。"},{"build":154,"version":"1.0.0-154","date":"2026-11-18","notes":"终端内核换成 NewTerm（hbang/NewTerm）的 VT100 引擎：完整 VT 解析、256 色/背景色、滚动历史与屏幕尺寸同步，替换原来的手写 ANSI 解析。"},{"build":153,"version":"1.0.0-153","date":"2026-11-17","notes":"下拉曲线改成上下往返：前半程从顶部下探到“阈值的一半”，后半程再收回顶部；到阈值不松手即刷新；长按达到时长阈值立即弹出菜单，不必抬手。"},{"build":152,"version":"1.0.0-152","date":"2026-11-17","notes":"下拉曲线改为二次贝塞尔抛物线，底部圆润不再是尖角；深度仍为下拉进度 × 阈值的一半，一次下拉只走一遍。"},{"build":151,"version":"1.0.0-151","date":"2026-11-17","notes":"长按菜单、多选底栏、编辑器保存按钮换成 Material 风格矢量图标：复制/移动/删除/重命名/工具/压缩/解压到/属性/分享/打开方式/添加书签/保存，均为随包 PNG（1x/2x/3x）、模板着色。"},{"build":150,"version":"1.0.0-150","date":"2026-11-17","notes":"下拉刷新曲线回退到 144 版：整条顶边平滑下凸成单峰，最低点 = 阈值的一半，无左右竖线；并去掉刷新态里重复滑动的动画，一次下拉只动一次。"},{"build":149,"version":"1.0.0-149","date":"2026-11-17","notes":"下拉刷新按 MT 原版还原：顶边保持水平，黑色圆弧水滴贴顶栏底边随下拉从最左扫到最右，一次下拉只扫一遍（不再循环多跑）；深度浅（≤0.075 屏宽）；达到阈值不松手即刷新，随后文件从上到下依次出现；阈值可在设置自定义。"},{"build":148,"version":"1.0.0-148","date":"2026-11-16","notes":"1) 终端去掉输入框，直接在终端里打字（按键写回 pty）；2) 播放器音符换成 Lucide 开源图标（ISC 许可），无封面时彩色圆盘 + 音符、播放旋转；3) 打开 .py/.sh 询问「编辑 / 在终端运行」，运行调用设备上的 python3 / sh；4) 关于弹窗加应用图标，标题与副标题左对齐图标；5) 修复压缩包内再开压缩包时路径跳到临时目录，顶栏保持「外层.zip/内层.zip」；6) 重命名/新建等输入弹窗改用安卓方形弹窗（默认开启）；7) 长按菜单动画：文件缓慢变亮、菜单只弹出不淡入、文件半程恢复、黑色背景延后 0.1s 淡入。"},{"build":147,"version":"1.0.0-147","date":"2026-11-16","notes":"1) 下拉刷新按 MT 原版还原：顶边保持水平，黑色圆弧“水滴”贴着顶栏底边从最左滑到最右，深度浅、不再整条下凸；达到阈值后不松手即刷新，水滴循环滑动期间文件从上到下依次出现；2) 删除旧的左右拉长竖线；3) 刷新阈值可在设置里自定义（60–300，默认 120）。"},{"build":147,"version":"1.0.0-147","date":"2026-11-16","notes":"修复下拉刷新曲线出现“中分”双峰：控制点不再向下过冲，改为单个平滑低谷，最低点随下拉从最左扫到最右。"},{"build":145,"version":"1.0.0-145","date":"2026-11-16","notes":"1)「关于」/账号面板改为居中浮层：宽 87%、圆角 8pt、上下留白，头图/图标/标题/版本/行高按新截图比例缩放；2) 下拉刷新曲线最低点在整段阈值内从最左扫到最右，深度随下拉增长到阈值的一半。"},{"build":144,"version":"1.0.0-144","date":"2026-11-16","notes":"下拉刷新曲线最大深度改为触发阈值的 50%（曲线最低点 = 阈值/2），随设置里的触发距离自动变化。"},{"build":143,"version":"1.0.0-143","date":"2026-11-16","notes":"「关于」/账号面板按截图重做：全宽深灰面板、模糊壁纸渐变头图、左上应用图标、大号标题与「短版本 (完整版本)」、右上架构标识；六行列表使用实心图标 + 左对齐标题 + 右侧箭头，分隔线从文字起点延伸到右边，整体比例按面板宽度缩放。"},{"build":142,"version":"1.0.0-142","date":"2026-11-16","notes":"下拉刷新曲线最下端抬高（最大深度 96→74pt）；到达阈值立即触发刷新，不必松手；阈值可在设置「下拉刷新触发距离」中自定义（80–260pt，默认 120pt）；刷新触发后列表回到顶部再播放文件入场动画。"},{"build":141,"version":"1.0.0-141","date":"2026-11-16","notes":"修复检查更新里误显示 1.0.0-0（「更新内容」面板把本地 build 固定传 0）；localBuildNumber 增加包内 version.json 兜底；检查更新失败面板现在显示当前版本并列出常见原因（version.json 未上传/网络不可用/Pages 不可达）。"},{"build":140,"version":"1.0.0-140","date":"2026-11-16","notes":"下拉刷新曲线重做：0→50% 从顶部下凸，50%→阈值向上收回，到达阈值后曲线消失并从上到下依次播放文件入场动画，同时执行刷新；删掉曲线左右两条竖直拉长线；修复检查更新时当前版本显示成 -1（旧 Packages 兜底路径误用 integerValue，改为取版本号最后一段，现显示 1.0.0-140）。"},{"build":139,"version":"1.0.0-139","date":"2026-11-16","notes":"压缩面板的格式/压缩级别/分卷下拉不再用 UIButton.menu，改为自绘下拉列表（彻底绕开被外层手势吞掉 primary action 的问题）；安卓两列菜单的长按遮罩不再取消卡片内触摸，压缩包内条目改用与包外相同的两列布局，复制→解压到副文件夹、移动/删除/重命名灰态；iOS 长按菜单同步精简成与包外同序（重命名灰、复制→解压到副文件夹、移动灰、属性、删除灰）。"},{"build":138,"version":"1.0.0-138","date":"2026-11-16","notes":"TrollStore 版「关于」架构显示 TROLLSTORE；TrollStore 版改用独立包名 com.lgyz.mtfile.trollstore；侧栏宽度默认值改为 300；包内新增 version.json（Termux 可用 unzip -p 直接提取），启动时静默检查一次更新，发现新版弹窗逐条列出落后的版本，按钮为「稍后 / 忽略此版 / 跳转 Sileo 更新」（TrollStore 版 Sileo 按钮置灰）。"},{"build":137,"version":"1.0.0-137","date":"2026-11-16","notes":"修复「创建压缩文件」面板里 zip ▾ / 压缩级别 ▾ / 分卷 ▾ 点击无反应（遮罩的手势会吞掉卡片内按钮触摸，并且点卡片会被判成点遮罩）；压缩包内长按菜单改为与压缩包外一致的动作顺序与图标，移动/重命名/删除/复制副本置灰，复制改为解压到副文件夹；撤销上一版对下拉刷新的改动。"},{"build":136,"version":"1.0.0-136","date":"2026-11-16","notes":"修正应用数据容器 / .app 图标右下角徽标的识别（LaunchServices + 容器元数据 + Assets.car 兜底，下拉刷新时重建映射）；下拉刷新改用手指按下位置为基准并增加可见提示文字，纵向手势完全交给列表；IPA「查看」直接进入 zip 虚拟目录；压缩包内条目长按菜单：移动置灰、复制改为解压到副文件夹，解压前弹窗确认目标。"},{"build":135,"version":"1.0.0-135","date":"2026-11-16","notes":"应用数据容器（UUID 乱码目录）与 .app 文件夹图标右下角显示对应 App 图标（LaunchServices 映射 + Info.plist/Assets.car 兜底）；IPA 详情「查看」改为按 zip 浏览；压缩包内条目新增长按菜单（「移动」置灰、「复制」改为「解压到副文件夹」），解压前弹窗确认目标目录；修复下拉刷新点不开：纵向手势不再被多选手势抢占，列表不足一屏也可下拉。"},{"build":134,"version":"1.0.0-134","date":"2026-11-13","notes":"检查更新改为读取仓库 changelog.json，发现新版本时弹窗直接展示该版本更新内容；侧栏「更新内容」面板从 JSON 拉取全部版本记录（读不到时回退内置记录）。 新增三架构 deb 自动传源脚本与源索引（Packages/gz/bz2/Release）生成脚本。"},{"build":133,"version":"1.0.0-133","date":"2026-11-13","notes":"创建压缩面板补全：格式补 tar.zst / tar.lz4 / gzip / xz；级别补 仅存储 / 极速 / 快速 / 标准 / 最大 / 极限 / APK 模式；分卷补 10 / 25 / 50 / 100 MB / 自定义。 压缩包预览显示条目修改时间（libarchive 与内置 zip 解析 DOS 时间）。"},{"build":132,"version":"1.0.0-132","date":"2026-11-13","notes":"解压与 IPA 提取改为后台线程 + 屏幕中间进度 HUD（逐条显示文件名）。 下拉刷新条目自上而下依次淡入上滑入场；黑波拉到底保持到入场播完再收回。 设置新增安卓 Material 方弹窗开关，开启后 App 内确认/提示走 Material 弹窗。"},{"build":131,"version":"1.0.0-131","date":"2026-11-13","notes":"压缩包内文件预览临时目录改到已验证可写目录；zipv 虚拟条目跳过只读锁标。 MT 主题配色还原原始深色。"},{"build":130,"version":"1.0.0-130","date":"2026-11-12","notes":"内置 7z 与 libarchive 条目名按 UTF-8 → GB18030 → Latin1 逐级解码。"},{"build":128,"version":"1.0.0-128","date":"2026-11-11","notes":"刷新中把列表内容整体下移让位，黑弧只占上方空白、不再盖住前两行文件。"},{"build":127,"version":"1.0.0-127","date":"2026-11-11","notes":"压缩包根目录直接使用打开时已读到的条目列表渲染，不再二次读取。 IPA 详情弹窗改为读取 IPA 内真实 App 图标。"},{"build":126,"version":"1.0.0-126","date":"2026-11-10","notes":"下拉刷新头彻底固定在列表顶部，只有高度随下拉增长。 压缩包目录记录失效时自愈回根目录重新渲染，并缓存最近一次列举结果。"},{"build":125,"version":"1.0.0-125","date":"2026-11-10","notes":"下拉刷新弧按下拉量实时跟随；压缩包打不开时弹窗直接给出 libarchive 诊断（format / 错误 / 前几条名字）。"},{"build":124,"version":"1.0.0-124","date":"2026-11-10","notes":"修压缩包目录空白：条目名带前导「/」或「./」时虚拟目录首段变空串被整条丢弃，现统一规范化名字后再建目录。"},{"build":123,"version":"1.0.0-123","date":"2026-11-09","notes":"压缩包读取按 Fila 的 ArchiveReader 对齐：open_fd 打开、每次调用套 UTF-8 locale、名字优先 pathname_utf8 再回退 GB18030。"},{"build":122,"version":"1.0.0-122","date":"2026-11-09","notes":"修压缩包列表空白：条目名逐级解码；读不出目录时直接解压到同名文件夹并进入。"},{"build":121,"version":"1.0.0-121","date":"2026-11-08","notes":"接入 libarchive 3.7.4 作为默认引擎：zip / 7z / rar / tar / gz / bz2 / xz / cab / iso 全格式浏览与解压。"},{"build":120,"version":"1.0.0-120","date":"2026-11-08","notes":"内置 7-Zip（LZMA SDK 23.01）解码：7z 包可浏览 / 预览 / 解压；设置新增压缩包引擎手动选择。"},{"build":119,"version":"1.0.0-119","date":"2026-11-07","notes":"IPA 优先判为安装包（不再被当压缩包打开）；单文件压缩也弹面板；压缩包内条目可直接预览；检查更新加 jsDelivr 镜像多源重试。"},{"build":118,"version":"1.0.0-118","date":"2026-11-07","notes":"安卓式「创建压缩文件」面板（多种格式 / 密码 / 分卷 / 删源文件 / 另一窗口）、屏幕中间压缩进度、侧栏后台任务；文件列表下拉黑色弧形刷新动画；设置页安卓分组排版；补网络权限与 ATS，检查更新多源重试。"}]}
+{
+ "latest": 102041,
+ "latestVersion": "1.2.0-36",
+ "package": "com.lgyz.mtfile",
+ "versions": [
+  {
+   "build": 102041,
+   "version": "1.2.0-41",
+   "date": "",
+   "notes": "新增 hotd0g 诊断入口（已安装应用 → ⋮ → hotd0g 诊断）：逐条打印 identity / connect / status / grant 与紧随其后的 readdir 结果，附 shim 原始日志，可一键复制；文件列表读目录失败时顶栏直接显示「无权限或读取失败：<原因>」，不再把 EPERM 显示成「文件夹 0 文件 0」；同时修复 ipa 装在越狱机上的误判——环境标签按真实越狱根判断，且未越狱/无沙盒两种形态的权限状态在诊断页一眼可分。"
+  },
+  {
+   "build": 102040,
+   "version": "1.2.0-40",
+   "date": "",
+   "notes": "彻底移除 CoreImage 依赖：实测 iPad12,1 / iOS 18.1.1 上连软件渲染的 CIContext 都会崩，现在把 CIContext 构造统一返回 nil，图片亮度/饱和度与图标调节改用 CoreGraphics 实现，剩余的 UIGraphicsImageRenderer 全部换成经典位图上下文；iPad 弹出框锚点兜底（ActionSheet 未设 sourceView 会抛异常）随本版生效。"
+  },
+  {
+   "build": 102039,
+   "version": "1.2.0-39",
+   "date": "",
+   "notes": "适配 iPad：不再以 iPhone 兼容窗口运行，支持全屏、四向转屏、台前调度改窗口大小与左右分屏；iPad 上弹出框自动补锚点，避免 ActionSheet 崩溃。新增 Hotd0g 版构建（独立包名 com.lgyz.mtfile.hotdog），只走 hotd0g 后端，不需要 App Group。"
+  },
+  {
+   "build": 102038,
+   "version": "1.2.0-38",
+   "date": "",
+   "notes": "修复两处 CoreImage 空指针闪退：第三方 App 图标不再走 UIKit 私有图标接口（IconServices），按钮上的 SF Symbol 样式渲染在入口处截断，避免 CUICatalog 建 CoreImage 上下文。"
+  },
+  {
+   "build": 102037,
+   "version": "1.2.0-37",
+   "date": "",
+   "notes": "ipa 变体不再预签名（裸 Mach-O，交给 AltStore / SideStore / TrollStore 自行签），修复 WQ 变体「已安装应用」列表为空：扫描前先拿容器根目录与 App Group 的 worse_query 授权，并改为按数据容器元数据反查沙盒路径；构建加了主程序完整性校验。"
+  },
+  {
+   "build": 102036,
+   "version": "1.2.0-36",
+   "date": "",
+   "notes": "iOS 17 / 18 兼容准备：网页预览的兼容内核改成按类存在性软引用（UIWebView 在 18 上随时可能被摘掉），系统里没有这个类时不再静默黑屏，而是直接提示「只能交给 Safari」；环境信息行（关于 / 反馈）前置显示当前 iOS 版本，方便在 17/18 上定位差异；私有 API（LSApplicationWorkspace / LSApplicationProxy / 图标服务）本来就全部走 NSClassFromString 软链接，本次补了缺失时的兜底文案。功能与上一版一致，作为 17/18 真机验证的基线包。"
+  },
+  {
+   "build": 102035,
+   "version": "1.2.0-35",
+   "date": "",
+   "notes": "压缩：密码输入框真正生效——自研 zip 打包内核新增传统 ZipCrypto 加密（12 字节加密头 + 三键 CRC 混淆），不再落到设备上根本不存在的 zip -P 命令，加密包在 Windows/macOS/7-Zip/MT 安卓版都能正常解；7z 加密在没有 7z 命令时会给出明确提示（缺 p7zip），不再是一句「无法启动压缩命令」。 压缩到另一窗口路径：选项目标目录终于真的指向副窗口——勾上开关但副窗口和当前目录相同时会直接说明原因，不再静默压回原目录。 加密压缩包口令流程：打开加密包时请求密码（输错会提示重试），点取消仍然可以浏览包内文件名；真正解压或预览具体文件时再问一次，取消就跳过这一项。 压缩包内条目长按新增「解压到当前目录」（输出到 当前目录/压缩包名/包内相对路径，与安卓 MT 一致）与「解压到…」（目标目录可编辑，也能一键用副窗口目录）；包外两列菜单里临时的「测…"
+  },
+  {
+   "build": 102034,
+   "version": "1.2.0-34",
+   "date": "2026-12-05",
+   "notes": "修复 HTML/网页预览整页全黑：越狱环境下 WKWebView 的 WebContent 进程起不来时不报错，只给一张黑屏。现在加双引擎——WK 2.2 秒无结果、正文为空或渲染进程崩溃，自动切 UIWebView 同进程兼容模式重载；两者都失败会给出可操作提示，并可一键复制到临时目录交给 Safari。打开方式里点开大文件（默认 4MB 以上，mt_bigfile_warn_mb 可调）会先询问是否继续，避免整份读进内存闪退。"
+  },
+  {
+   "build": 102033,
+   "version": "1.2.0-33",
+   "date": "2026-12-05",
+   "notes": "修复开屏教程每次都弹：教程结束时没有写入「已看过」标记，导致 mt_tut_welcome_done 永远为空。现在无论走完还是点「退出整个教程」都会记账，之后只在手动点侧栏「教程」时出现。"
+  },
+  {
+   "build": 102032,
+   "version": "1.2.0-32",
+   "date": "2026-12-05",
+   "notes": "教程修正：步骤按钮改为深灰底白字（MT 主题下 accent 是白色，原来白底白字看不见）；三套教程都新增「自带安卓同款返回箭头」一步，会直接打开「返回指示器」设置页并整屏放行，让用户当场打开开关、拖滑块操作一次。"
+  },
+  {
+   "build": 102031,
+   "version": "1.2.0-31",
+   "date": "2026-12-05",
+   "notes": "新增丝滑引导教程系统：侧栏安卓机器人面板恢复「教程」入口，可三选一（新手引导 / 1.0→1.2 升级 / 扩展与 iCloud 速览）；首次启动自动弹一次，完成或退出后不再自动出现；高亮挖洞随目标控件形变、卡片弹簧重定位、右上角「跳过教程」可退出整段或只跳过当前功能；新手引导会先问是否用过安卓 MT，然后只讲差异或逐个功能带操作。新增 iCloud 长按项「上传到 iCloud（并删除本地文件）」，仅对 iCloud 容器内已完整下载的文件出现。"
+  },
+  {
+   "build": 102030,
+   "version": "1.2.0-30",
+   "date": "2026-11-29",
+   "notes": "新增 PreferenceLoader 模拟器：扫描 /var/jb/Library/PreferenceLoader/Preferences 与 PreferenceBundles，解析 Root.plist 的 PreferenceSpecifiers（分组/开关/滑块/列表/文本框/子面板），按 bundle→分组映射到侧栏「偏好设置」，读写各自 defaults 域并广播 prefsChanged；新增出厂扩展「液态玻璃引擎」。"
+  },
+  {
+   "build": 102029,
+   "version": "1.2.0-29",
+   "date": "2026-11-29",
+   "notes": "新增出厂扩展「液态玻璃引擎」（com.lgyz.mt.ext.liquidass）：随包携带 libsubstrate + liquidass.dylib，启动时自动加载，LGLiveBackdropView / LGInjectGlass 全 App 可用；玻璃适配器增加扩展目录与 App 内 MTextensions 兜底路径。修返回指示器滑块不保存（拖动即写盘 + 去抖刷新）。"
+  },
+  {
+   "build": 102028,
+   "version": "1.2.0-28",
+   "date": "2026-11-29",
+   "notes": "修返回指示器设置页滑块不保存：拖动过程中即写入偏好并 0.2s 去抖刷新（同时补 TouchCancel），退出页面再兜底同步，重进不再回默认值；拖动时指示器即时生效。"
+  },
+  {
+   "build": 102027,
+   "version": "1.2.0-27",
+   "date": "2026-11-29",
+   "notes": "右缘返回默认开启并在设置页加了开关（rightEdge）；修 AndroidBack 老 bug：指示器宽度归零时贝塞尔曲线退化成贴边竖线，描边留下一条白线，现改为宽度≤0.01 直接清空 path。"
+  },
+  {
+   "build": 102026,
+   "version": "1.2.0-26",
+   "date": "2026-11-29",
+   "notes": "AndroidBack 1.1.7 改为源码级移植进 App（MTAndroidBack.m）：保留原版 overlay 窗口、边缘手势与波浪绘制，去掉 substrate hook 依赖；不再打包 dylib，也不再要求 ellekit，未越狱环境同样有手势与波浪。"
+  },
+  {
+   "build": 102025,
+   "version": "1.2.0-25",
+   "date": "2026-11-29",
+   "notes": "撤掉 App 自绘的窗口级波浪（1.2.0-24 画成一坨黑弧），改为随包内置 AndroidBack.dylib（1.1.7，出厂扩展）：启动时注入本进程，手势/波浪/外观全由它负责，只作用于 MTFile，返回动作仍由 App 处理。"
+  },
+  {
+   "build": 102024,
+   "version": "1.2.0-24",
+   "date": "2026-11-29",
+   "notes": "安卓风格返回指示器完全内置：窗口级左缘手势 + 波浪，覆盖目录返回、面板/侧栏关闭、模态与编辑器退出，不再依赖 AndroidBack 插件；默认开启，默认值可关。外观参数继续读 com.local.androidback 偏好。"
+  },
+  {
+   "build": 102023,
+   "version": "1.2.0-23",
+   "date": "2026-11-28",
+   "notes": "回退文本编辑器的大文件分块模式（1.2.0-22 打开大文件全黑），恢复整读逻辑；扩展市场失败弹窗新增底层自检（DNS + 直连 443），并正确上报 mtnethelper/curl 的失败原因与退出状态。"
+  },
+  {
+   "build": 102022,
+   "version": "1.2.0-22",
+   "date": "2026-11-28",
+   "notes": "扩展市场改用跨进程联网（mtnethelper），修复 iOS 16 上所有索引源都报“已断开与互联网的连接”；文本编辑器 >512KB 改为只读分块虚拟列表，按滚动动态加载、行号与滚动条按整篇行数计算。"
+  },
+  {
+   "build": 102021,
+   "version": "1.2.0-21",
+   "date": "2026-11-28",
+   "notes": "长按菜单尺寸对齐安卓 MT（卡片宽度 72%→83%，内边距 18pt，最大 360pt）；全面屏手势条上方的增高区单独铺一层与底栏同色的背景，不再露出顶栏色；其它空白背景保持原样。"
+  },
+  {
+   "build": 102020,
+   "version": "1.2.0-20",
+   "date": "2026-11-28",
+   "notes": "市场多源容错（Pages/jsDelivr 多 CDN/gitmirror 互备，索引和安装包都会自动换源），安装按钮改为高对比蓝底白字；.mtextra 现在能在文件管理器/安装入口直接识别安装；iCloud 未下载文件的属性大小改为走云端元数据并标注未下载；扩展页面统一从导航栏下沿开始排版；列表下半区与底栏同色，消除全面屏颜色割裂；终端改为隐藏输入 + 固定列宽渲染，去掉光标/选区错位；终端扩展首次使用会弹权限同意；打开方式新增扩展注入接口（mt_openWithItemsForPath:）。"
+  },
+  {
+   "build": 102019,
+   "version": "1.2.0-19",
+   "date": "2026-11-28",
+   "notes": "新增 filza:// 链接接管（设置 → 接管 filza:// 链接，默认开）：filza://view|edit/路径 之类链接由 MTFile 打开并跳到对应目录，文件路径自动落到所在目录；关闭时尽量转发给已安装的 Filza，转发不出去给出提示。"
+  },
+  {
+   "build": 102018,
+   "version": "1.2.0-18",
+   "date": "2026-11-27",
+   "notes": "修扩展自定义图标被当成整行大小绘制的问题（侧栏蓝色大块/图标重叠），自定义图标现在归一化到 24pt；demo 扩展重做 3D 演示（CoreAnimation，越狱环境不再黑屏）并按 iPhone 7 安全区重排；更新 demo 图标与扩展包。"
+  },
+  {
+   "build": 102017,
+   "version": "1.2.0-17",
+   "date": "2026-11-27",
+   "notes": "把扩展市场入口固定加回来：侧栏「工具 → 扩展市场」常驻，扩展 hub 也加了市场行；索引拉不到时显示离线缓存/内置种子列表，不再白屏，并带重试。"
+  },
+  {
+   "build": 102016,
+   "version": "1.2.0-16",
+   "date": "2026-11-26",
+   "notes": "修复越狱版没有真正 root 权限的问题：新增 mtrootd 常驻 root 文件服务（launchd 启动）与 setuid 助手文件操作模式，删除/改名/新建/复制/写文件/改权限/改属主遇到 EACCES 会自动走 root 执行；TrollStore 与沙盒 IPA 仍以 mobile 运行，没有 root 能力。"
+  },
+  {
+   "build": 102015,
+   "version": "1.2.0-15",
+   "date": "2026-11-25",
+   "notes": "扩展崩溃保护：扩展导致闪退会被自动禁用并在下次启动提示，连续两次进入安全模式；类名/符号隔离，避免多扩展同名互串；新增 Lua 加载型扩展（沙盒版可用）；扩展信任开关，安装后询问，信任后可直接新建/删除文件。"
+  },
+  {
+   "build": 102014,
+   "version": "1.2.0-14",
+   "date": "2026-11-23",
+   "notes": "扩展框架 v2.1：扩展包后缀改 .mtextra（普通 zip 不再解析，省算力）；包根没有 manifest.json 时自动扫子目录，一个包可装多个扩展；侧栏/扩展管理支持扩展自定义图标（manifest.iconImage 或包根 icon.png）。新增扩展权限：联网、调用终端都必须由用户在弹窗里手动允许一次，记在 NSUserDefaults，manifest 里写一句不算。新增 MTExtShellRun（走 /var/jb 的 bash/sh）与 MTExtNetRequest（带同意流程的 GET）。iCloud：暂停不再调用私有 stopDownloadingUbiquitousItemAtURL（它会把 .icloud 占位一起清掉，表现为文件消失）；下载中路径落盘，应用启动时清掉“下载了一半”的半成品。扩展管理/市场的安装改走 installArchiveAtPat…"
+  },
+  {
+   "build": 102013,
+   "version": "1.2.0-13",
+   "date": "2026-11-22",
+   "notes": "调整：扩展市场的索引从 lgyz6767/cydia 迁到你实际在用的源仓库 lgyz6767/lgyz6767.github.io，位置 repo/ext/index.json（和 Packages、deb 同一个目录层级）。市场按 raw.githubusercontent → jsDelivr → lgyz6767.github.io 三条线路依次尝试，下载路径相对索引所在目录解析，旧格式里带 ext/ 前缀的写法也做了兼容，切仓库不会出现“能列出来但下载 404”。仓库侧同步搬了自动索引 CI（scripts/build_ext_index.py + .github/workflows/ext-index.yml），以后照样只往 repo/ext/<id>/ 放 zip，index.json 由 CI 生成。四个扩展（图形Python、2048、扩展能力演示、code-server…"
+  },
+  {
+   "build": 102012,
+   "version": "1.2.0-12",
+   "date": "2026-11-22",
+   "notes": "调整：关于界面去掉「使用文档 mt.cc/guide」按钮。修复：装的扩展一多，点侧栏「扩展管理」要卡很久才出界面。原因是每次进页面都在主线程把所有扩展 dylib 逐个 dlopen 一遍做诊断，还要做两次（viewDidLoad + viewWillAppear）。现在列表先立刻出来，诊断放到后台队列跑完再刷新那一行；同时给诊断加了缓存（按 dylib 的修改时间与大小判断），文件没变就直接复用上次结果，第二次之后进页面基本是瞬间。扩展：仓库扩展市场上架 PyBlocks（图形Python，id com.lgyz.pyblocks）。修复：code-server 扩展 1.0.2 —— zip 解压不还原权限位时 node 文件在但不可执行，原来 isExecutableFileAtPath 判假就直接报“找不到 runtime/node”；现在发现文件存在但没执行位会先 chmod …"
+  },
+  {
+   "build": 102011,
+   "version": "1.2.0-11",
+   "date": "2026-11-22",
+   "notes": "修复：deb 版点扩展里的「启动」仍提示“当前是沙盒环境，只能用 deb 版”。原因是宿主探测子进程能力时拿 /usr/bin/true 去 posix_spawn，iOS 根本没有这个文件，返回 ENOENT 被一律当成“被沙盒拒绝”，于是 rootless 装了 deb 也误报。现在改为先带 -MTExtSpawnProbe 参数跑一次自己的可执行文件（main 里见到该参数立即 return 0，不进 UI），能正常退出即判定可用；失败再依次试 /var/jb/usr/bin/sh、/var/jb/bin/sh、/bin/sh 等真实存在的程序。只有 EPERM/EACCES 才判为沙盒，且日志会写出具体 errno 与原因，不再一句笼统的“沙盒版”。新增：扩展市场不再需要手改 index.json。仓库加了 GitHub Actions（scripts/build_ext_inde…"
+  },
+  {
+   "build": 102010,
+   "version": "1.2.0-10",
+   "date": "2026-11-22",
+   "notes": "新增：扩展市场。扩展管理页右上角多了「市场」按钮，打开后从 lgyz6767/cydia 仓库的 ext/index.json 拉取扩展列表（raw.githubusercontent.com 优先、jsDelivr 兜底），展示名称/版本/作者/分类/体积，一键下载 zip 并直接调用 MTExtV2Store 安装，装完自动刷新状态；已装的显示「已安装」，有新版则显示「更新」。已上架 2048、扩展能力演示、code-server 三个扩展（索引在仓库 ext/index.json，下架/新增只改这一个文件）。修复：市场页复用了扩展管理器同一套深色主题与弹窗，无独立网络依赖（NSURLSession 自带）。"
+  },
+  {
+   "build": 102009,
+   "version": "1.2.0-9",
+   "date": "2026-11-22",
+   "notes": "修复：进 iCloud 目录必崩，这次真找到了。异常日志写得很清楚：NSInvalidArgumentException: data parameter is nil，栈是 MTFilePaneView cellForRow → MTCloudTask fetchSizeForPath → sizeCache → propertyListWithData。缓存文件不存在时 [NSData dataWithContentsOfFile:] 返回 nil，直接丢给 NSPropertyListSerialization 就抛异常，而 cell 配置每个未下载的云文件都会走这条，于是必炸。现在 data 为空就跳过、解析包 @try、fetchSizeForPath 整体再包一层兜底；元数据查询仍保持关闭。"
+  },
+  {
+   "build": 102008,
+   "version": "1.2.0-8",
+   "date": "2026-11-22",
+   "notes": "修复：进 iCloud 目录仍闪退。根据你给的 crash.log，abort 的栈是 libdispatch → std::terminate / objc_exception_rethrow，也就是某个 dispatch block 里抛了 Objective-C 异常把进程带走了；对应的是逐个文件起的 NSMetadataQuery（未授权 ubiquity 容器时 startQuery 会直接抛）。现在整条元数据查询默认关闭，大小改读占位 plist 的 NSURLFileSizeKey，读不到就显示「大小未知」；代码里的查询路径保留但加了 ubiquityIdentityToken 判断、startQuery/stopQuery 的 @try，抛过一次就永久禁用。另新增未捕获 OC 异常日志：crash.log 里从这一版起会记录异常名、reason 和异常栈，下次再炸能直接看到…"
+  },
+  {
+   "build": 102007,
+   "version": "1.2.0-7",
+   "date": "2026-11-22",
+   "notes": "修复：进目录/返回的「从上到下依次淡入」回来了——改成由 willDisplayCell 驱动，每行真正上屏时才淡入，行距全程不变，也不会叠到复用的错误 cell 上（动画窗口内滚动即停止）。修复：进 iCloud 目录闪退——原来大目录会触发几百上千个 NSMetadataQuery，每个都带线程与 runloop 源，直接把进程撑爆；现在同时最多 3 个查询，超限只用占位信息，查询结果读取前先冻结更新，整个回调加异常保护。新增：宿主进程 API（MTExtProcessHost，posix_spawn + 流式输出 + 超时 kill + 端口探测），扩展可以起外部可执行文件；仅 deb 版可用，IPA/TrollStore 沙盒版返回不可用。新增：VS Code（code-server）扩展——在设备上原生跑 code-server，WKWebView 打开，见单独的扩展 deb。"
+  },
+  {
+   "build": 102006,
+   "version": "1.2.0-6",
+   "date": "2026-11-22",
+   "notes": "修正：刷新/进目录的进场动画改回原本的纯淡入（不再位移），行距在动画期间保持不变；同时修掉动画被叠到错误文件上的老 bug——原来取的是 reloadData 瞬间的 visibleCells，cell 还没跟新数据绑定，文件少时看不出、文件多就乱；现在先记 indexPath、等布局完成再按 indexPath 取 cell，并用代次号丢弃过期的动画请求。回退：多选的行右移 + 勾选框 + 底栏滑动那套整体撤掉，恢复原来的整行高亮与底栏旋转淡入。更换：图片编辑的裁剪改为 TOCropViewController（MIT 开源，手势裁剪/旋转/比例）；改亮度闪退修掉（共用一份 CIContext、只在 1280px 预览图上实时滤镜，保存时才对全分辨率应用一次）。新增：关于页底部「使用文档 mt.cc/guide」按钮，点开直接跳 Safari；正文链接也可点。新增：2048 小游戏扩展（…"
+  },
+  {
+   "build": 102005,
+   "version": "1.2.0-5",
+   "date": "2026-11-22",
+   "notes": "新增：关于页加 QQ 反馈群二维码（群 1137296245），捐赠页换成微信收款码；崩溃日志落盘到 /var/mobile/Documents/MTFile/crash.log，关于页给出路径。新增：打开方式增加「应用」与「扩展」两栏，第三方 App 图标按 iOS 圆角曲率裁成蒙版，点 App 时先把文件放进目标 App 的 Documents/Inbox 再拉起它（不再只是打开应用而不带文件）。新增：图标编辑器（裁剪/任意角度旋转/亮度/饱和度/撤销/一次导出全套图标尺寸）与视频编辑器（区间裁剪/旋转/导出）。新增：多选按 MT 官方做法重做——文件行右移让出勾选框、底栏图标左右滑入并错开。新增：压缩包内图片条目直接显示缩略图（读包内数据，带缓存）。新增：iCloud 文件大小落盘缓存，进目录先显上次真实大小，后台 NSMetadataQuery 校准后再更新；新增：扩展可在 man…"
+  },
+  {
+   "build": 102004,
+   "version": "1.2.0-4",
+   "date": "2026-11-22",
+   "notes": "修复：扩展详情页列表段共用 reuseIdentifier，开关行被复用后污染其它段（侧栏页面出现开关、开关项串位），改为每段独立标识并复位 accessory；备用位置加载成功却仍标「加载失败」，现在分「已加载（备用位置）」与真正的失败两态。修复：图片编辑栏 7 个按钮总宽超过竖屏宽度（464pt > 375pt），改为按屏宽均分，横竖屏都放得下。修复：打开方式列出的第三方 App 改用 LaunchServices 的 applicationsForOpeningResource: 判定能打开该文件的排前面，图标裁成圆角，点击启动加了异常保护并修正 block 里访问已释放字典导致的闪退。"
+  },
+  {
+   "build": 102003,
+   "version": "1.2.0-3",
+   "date": "2026-11-22",
+   "notes": "修复：扩展加载时回退位置已有旧副本导致只报「复制失败」不继续加载（现在先删旧副本再拷，拷不动也照样尝试 dlopen），重装扩展会连带清掉 App 包内的旧副本，扩展可以更新自己；打开方式的第三方 App 改为全部列出（能打开该类型的排前面），图标走 Assets.car 私有接口取，不再出现空白方块。图标改用官方 SVG 预渲染的 PNG，iCloud 云盘 / 编辑器图钉 / 重做箭头恢复正常。新增：图片查看器信息面板（尺寸/色彩空间/DPI/设备/拍摄参数/GPS）与真实像素旋转、水平垂直翻转、同目录左右滑动连续浏览；图片编辑旋转翻转保存后不再丢方向。压缩包新增「带密码解压」（libarchive 口令，支持 AES/ZipCrypto）与「测试压缩包」（逐条目 CRC 校验）。随包附带扩展开发文档与模板扩展。"
+  },
+  {
+   "build": 102002,
+   "version": "1.2.0-2",
+   "date": "2026-11-22",
+   "notes": "图标换成官方 MT 的矢量原图：侧栏 iCloud 云盘 / 内部储存 / 终端 / 返回指示器，文本编辑器顶部图钉、上一步、下一步（由上一步左右镜像复用同一路径）、画笔；捐赠页上方新增微信支付与支付宝品牌方图标；补入反选图标备用。"
+  },
+  {
+   "build": 102001,
+   "version": "1.2.0-1",
+   "date": "2026-11-22",
+   "notes": "1.2 第一波（功能）：打开方式新增第三方 App 分组，按文件类型枚举能打开它的 App，点了直接把文件交给它；新增 Dylib 反编译，解析 Mach-O/fat 结构、依赖库、符号、字符串并对 __text 做 AArch64 反汇编；扩展管理新增按格式禁用编辑器（同一文件类型被多个扩展抢时可只关某一个）；三点菜单过滤支持关键字、!排除、/正则、!/正则排除；新增跳转路径；多选新增反选与类选；工具面板新增 MD5/SHA1/SHA256 文件校验。"
+  },
+  {
+   "build": 101024,
+   "version": "1.1.0-24",
+   "date": "2026-11-22",
+   "notes": "扩展注入页的导航栏改为不透明（barTintColor 跟主题背景），并把页面交给导航栏下方布局：能力总览推到主题/动效页也不会再被顶栏盖住；演示扩展 zip 同步更新到 1.0.3。"
+  },
+  {
+   "build": 101023,
+   "version": "1.1.0-23",
+   "date": "2026-11-22",
+   "notes": "扩展管理不再把“备用位置加载成功”误报成加载失败：成功即打绿勾，只有真的 dlopen 失败才报黄警告，详情页单独标注实际加载路径。扩展页统一从导航栏下沿开始排版（edgesForExtendedLayout=None），演示扩展的首页大标题、文件浏览器面包屑、主题/动效页不再被顶栏盖住。"
+  },
+  {
+   "build": 101022,
+   "version": "1.1.0-22",
+   "date": "2026-11-22",
+   "notes": "修复 IPA 版装 v2 扩展后 dlopen 报 file system sandbox blocked mmap()：加载改为原地→临时目录→Caches→App 包内→/var/jb Caches 逐路径回退，每处自动 chmod+ldid 重签；诊断页逐条列出每个路径的失败原因，并在被沙盒拦截时直接提示改用 deb 版。"
+  },
+  {
+   "build": 101021,
+   "version": "1.1.0-21",
+   "date": "2026-11-22",
+   "notes": "扩展体系全部切到 v2：扩展管理只列 v2 扩展（manifest framework v2.0.0），安装 zip 后自动 chmod+ldid 重签 dylib，再扫侧栏；每个扩展带加载诊断，dlopen 失败/缺 MTCreateExtension/未签名都直接写明原因。侧栏扩展入口改用 v2 数据源，装了就能看到；扩展面板按扩展分组列 sidebar.items。旧 v1 扩展框架（管理入口、Extensions 目录、长按菜单注入、执行器）全部删除。"
+  },
+  {
+   "build": 101020,
+   "version": "1.1.0-20",
+   "date": "2026-11-21",
+   "notes": "iCloud 下载进度改成单向缓动：系统百分比来回抖也不会带着进度条跳，小文件从 22% 一路爬到满，不再瞬间跳 100。打开方式新增「IPA 功能」磁贴；IPA 详情重做，补可执行文件/包内文件数/内嵌描述文件签名与到期，弹窗改弹簧缩放入场、图标弹跳、键值行逐条滑入，底部按钮带方形波纹。侧栏占用条固定蓝色（不再随用量变橙）。长按菜单：文件夹的「打开方式 / 分享」置灰，两栏同目录时「移动」置灰。编辑器只有改过内容才亮「保存」，没改动时置灰；撤销/重做按可用性亮灭。三点菜单默认改走自绘安卓抽屉，菜单行加方形波纹并从右逐条滑入；刷新也会让文件从上到下依次出现。侧栏安卓机器人、账号面板行、安卓弹窗底部按钮补上方/圆形波纹。附带一个可安装的演示扩展 MTExtDemo：侧栏分类、四个自绘页面、调宿主主题/波纹/弹窗/HUD、自带 zip 解析、接管 Markdown 编辑器。"
+  },
+  {
+   "build": 101019,
+   "version": "1.1.0-19",
+   "date": "2026-11-21",
+   "notes": "iCloud 下载进度不再中途跳满：百分数统一 0~1 与 0~100 两种口径，完成必须有实据（字节数达到总大小，或系统 100% 且已落盘过半），不再“文件一存在就 100%”。压缩包预览记住每个目录的滚动位置，退出压缩包回到原处。写入压缩包改成尾部追加条目（不解压整包），复制/移动进压缩包不再失败。副窗口长按菜单方向翻转成「<-复制 / <-移动」。打开方式补齐安卓 MT 的内置功能：Xml（AXML 解析）、Dex（类列表）、Arsc（资源字符串/条目）、Apk 信息（manifest 键值+权限）、Apks（分包列表）、Linux 脚本（查看/运行）、查看字体（CoreText 预览）、导入签名（mobileprovision/p12）、插件信息（deb/dylib/plist）、网页功能、Svg 功能、点九编辑（边框标记可改可存）。"
+  },
+  {
+   "build": 101018,
+   "version": "1.1.0-18",
+   "date": "2026-11-21",
+   "notes": "三块面板按安卓 MT 重做：属性改成弹窗（名称/目录/类型/大小/修改时间/权限/所有者/用户组/文件数/文件夹数，底部更多可改修改时间、chmod、chown）；工具改成竖排单列卡片（文件分割、文件合并、加密、解密、交换文件名、创建软链接、创建快捷方式、导出文件列表，合并与交换需选中 2 项以上，更多工具保留 root 命令/哈希/压缩/脚本）；打开方式改成标签页（内置/系统建议/文本/图片/视频/音频/全部）+ 三列图标网格，支持搜索过滤与系统打开菜单。修设置页搜索框被列表覆盖点不到的问题（scroll 起点改到搜索条下方）。"
+  },
+  {
+   "build": 101017,
+   "version": "1.1.0-17",
+   "date": "2026-11-21",
+   "notes": "云文件大小改由 NSMetadataQuery 提供（NSMetadataItemFSSizeKey），不再用 resourceValues：resourceValues 对 .icloud 占位返回的是占位文件自身大小（几百字节），这就是“大小是错误数据”的来源。同名文件用父目录名二次过滤，避免串到别的目录；查询 3 秒无结果才退回占位 plist 的 NSURLFileSizeKey，仍取不到就显示“大小未知”，绝不显示假数字。下载进度也优先用元数据里的 NSMetadataUbiquitousItemPercentDownloadedKey，其次占位 plist、已落盘/总大小、最后时间缓动估算。"
+  },
+  {
+   "build": 101016,
+   "version": "1.1.0-16",
+   "date": "2026-11-21",
+   "notes": "云下载进度不再 0→100 假跳：优先读 NSURLUbiquitousItemPercentDownloadedKey，其次读 .icloud 占位 plist 里的历史百分比，再其次用已落盘/总大小算；系统什么都不给时按时间缓动估算、封顶 90%，只有真实文件落盘才置 100。云文件大小同理：先读占位 plist 的 NSURLFileSizeKey / NSFileSize（未下载时唯一可靠的元数据来源），再退回 resourceValues。文本编辑器行号重做：按 layoutManager 的 lineFragment 找出每个“逻辑行首行”的真实 y，自动换行后行号不再按固定行高堆叠（之前一行长文本旁边会出现 1/2/3 三个行号，看起来像被拆成三行）。"
+  },
+  {
+   "build": 101015,
+   "version": "1.1.0-15",
+   "date": "2026-11-21",
+   "notes": "自动换行改回默认开启并真正修好：之前只改 textContainer 宽度，已写入的段落样式 lineBreakMode 仍是 Clipping，等于永远不换行；现在切开关会重建属性（重跑语法高亮），换行时 widthTracksTextView=YES 让 UIKit 正确扣除 inset 与 lineFragmentPadding。iCloud 未下载行不再把图标画成云：左侧仍是文件类型图标，右侧才放徽标。新增 MTCloudTask：未下载时联网取真实文件大小，点击开始下载（不自动打开），云徽标变成蓝色圆环+中间百分比，行副标题显示“已下载/总大小”；点圆环暂停（中间变 SVG 实心 ▶），再点继续。修“..”行被复用 cell 带上云徽标的问题（父级行显式清空 accessoryView）。关于页捐赠图标换回大拇指 hand.thumbsup.fill。"
+  },
+  {
+   "build": 101014,
+   "version": "1.1.0-14",
+   "date": "2026-11-21",
+   "notes": "顶栏/底栏图标加“二次缩放”（设置 mt_icon_scale2，0.6–1.6x），缩放显式绕图标中心：先把 imageView 的 anchorPoint 钉成 (0.5,0.5) 再保存 center，解决绕左上角缩放导致的整体偏移。长按菜单与工具面板的每一项加安卓点按波浪（MTMaterialRipple，裁剪到圆角）。长按振动改 CoreHaptics 自定义强度（设置 0–100%，0 关闭），不再只有 Light/Medium/Heavy 三档；滑动滑块即时试手感。关于页“推荐教程”换成“捐赠”。设置页顶部加固定搜索框：按分组标题过滤，点结果直接滚到对应项并高亮闪现。新增多语言：默认跟随系统，可选简体中文/English，英文环境运行时翻译主界面文案（按钮、菜单、设置、弹窗），改语言后重启生效。文本查看器默认不再自动换行（一行就是一行，超宽横向滚动），并修正换行容器宽度没扣 …"
+  },
+  {
+   "build": 101013,
+   "version": "1.1.0-13",
+   "date": "2026-11-21",
+   "notes": "iCloud 灰行终于能显示了：列表原来自己读目录再过滤点开头的文件，把 .name.ext.icloud 占位当隐藏文件整条丢掉；现在改走 MTFileStore 枚举，占位按真实文件名列出、整行灰、点击才实验性下载失败提示去“文件”App。deb 安装收敛成一条链：root 助手 + shell（真机实测唯一能吃下 dpkg 的路径）→ argv 直连兜底 → sudo → 普通。遇到 dependency problems 自动重试 --force-depends，并把依赖原文留在日志里。诊断改用 id -ru（真实 uid），不再用会被 setuid 位骗到 0 的 id -u。"
+  },
+  {
+   "build": 101012,
+   "version": "1.1.0-12",
+   "date": "2026-11-21",
+   "notes": "修 dpkg 报「所请求的操作需要超级用户权限」的真正原因：setuid 只让 euid 变 0，ruid 仍是 mobile，而 dpkg 判断权限用的是 getuid()。mtroothelper 改为无条件 setgid(0)+setuid(0)（把 ruid/euid/suid 全设为 0），并在 ruid 不为 0 时直接报错退出。更新日志恢复完整历史：包内 version.json 之前只写最近 10 版，导致 1.0.0-1xx 全部看不到，现在保留最多 400 版、notes 截断放宽到 400 字。"
+  },
+  {
+   "build": 101011,
+   "version": "1.1.0-11",
+   "date": "2026-11-21",
+   "notes": "修包信息页「终端安装」仍报 dpkg: requested operation requires superuser privilege：编辑页走自己的执行函数，之前只试 root 助手，现在与主界面一致走 root 助手 → sudo -n → 普通权限，命令尾改为 rc=$?; exit $rc 真实回传退出码；失败时用助手跑 id -u 实测并提示 chown/chmod 修复命令。安卓弹窗改为在 viewDidAppear 里做入场动画：卡片从屏幕下方推上来、黑色遮罩原地渐显（之前在 viewDidLoad 做动画被呈现过程吞掉，只剩关闭动画）。长按菜单「工具」不再跳到属性，改为真正的工具面板（root 命令、MD5/SHA1/SHA256、压缩为 zip、查看压缩包、Filza 脚本）。属性页文件夹现在会后台递归统计大小与文件/文件夹数量。"
+  },
+  {
+   "build": 101010,
+   "version": "1.1.0-10",
+   "date": "2026-11-21",
+   "notes": "修「deb 终端安装报 dpkg: 所请求的操作需要超级用户权限」：之前命令结尾是 echo，退出码恒为 0，把失败吞掉了；现在用 rc=$?; exit $rc 真实回传。安装改为四路：root 助手 argv → root 助手 shell → sudo -n → 普通权限，并在失败时用 root 助手跑 id -u 实测 euid，明确提示「助手没有 setuid 位」以及修复命令。终端启动时若处于越狱但无 setuid 助手，也会打印同一句修复提示。"
+  },
+  {
+   "build": 101009,
+   "version": "1.1.0-9",
+   "date": "2026-11-21",
+   "notes": "iCloud：列表识别 .name.ext.icloud 占位，未下载的文件显示为真实文件名、整行变灰并带 icloud 下载图标；点击时先走实验性下载（最多等 20 秒），成功自动打开，失败提示「请手动在“文件”app内下载」。安卓弹窗：卡片从屏幕下方推上来，黑色遮罩改为原地渐显，不再整体上滑。deb 安装：dpkg-deb 改用 --root-owner-group 打包，postinst 改为先 chown 再 chmod 4755（chown 会清掉 setuid，之前顺序反了导致助手没有 setuid 位）；安装改为 root 助手 argv → root 助手 shell → 普通权限 三路尝试并输出完整记录。终端：fork 后不再访问 Objective-C 对象（环境变量、路径全部提前算好），修掉在终端里执行外部二进制时闪退的问题。"
+  },
+  {
+   "build": 101008,
+   "version": "1.1.0-8",
+   "date": "2026-11-21",
+   "notes": "越狱 + TrollStore 同时存在的场景修正：/var/jb 若是指向 .jbroot- 的软链（roothide），解析真实前缀后识别为 ROOTHIDE，不再误判 ROOTLESS；TrollStore 安装判定与越狱判定解耦，双环境下关于页显示如「ROOTLESS · root · TrollStore 签名」。"
+  },
+  {
+   "build": 101007,
+   "version": "1.1.0-7",
+   "date": "2026-11-21",
+   "notes": "新增万用版 IPA：一个包自适应运行环境。启动时实测 /var/jb（rootless）、.jbroot-（roothide）、/usr/bin/dpkg 等（rootful）、TrollStore 容器与平台权限，全都没有就按纯沙盒跑；worse_query 满足条件（iOS 26/27 + App Group）时自动启用 WQ 授权，不满足就退回普通沙盒访问。deb 安装按设备是否有 dpkg 决定显示与否。关于页与侧栏的环境标签改为运行时实测（SANDBOX / TROLLSTORE / ROOTLESS / ROOTHIDE / ROOTFUL），不再用编译期常量。"
+  },
+  {
+   "build": 101006,
+   "version": "1.1.0-6",
+   "date": "2026-11-21",
+   "notes": "WQ 文件同款漏洞版改名（口误为 QW）：独立包名 com.lgyz.wqfiles、显示名 WQ 文件，与 TrollStore 版分开安装。按 worse_query 原理（Taj C / forcequitOS，参考 kolbicz/WQFiles）实现沙盒授权：container_query 取 part=3 的 Library/Caches token，取之前把 App Group 的 Caches 换成指向目标的软链接，消费 token 后复原，列表被拒时自动授权重试；仅 iOS 26/27 有效，需要 App Group 权限。越狱版终端 root 与 TrollStore 版砍 deb 安装保持上一版。"
+  },
+  {
+   "build": 101005,
+   "version": "1.1.0-5",
+   "date": "2026-11-21",
+   "notes": "TrollStore 版砍掉 deb 安装：长按 deb 只留「包信息」，编辑页也只剩「保存」，严格按设备上有没有 dpkg 判断（无 dpkg 一律隐藏）。越狱版终端加 Filza 同思路 root：pty 直接 exec setuid 助手 mtroothelper，助手 setuid(0) 后 exec shell，提示符变红色 mt#；「⋮」菜单可切换 root / 普通用户重启。新增 QW 文件同款漏洞版，与 TrollStore 版分开打包（独立包名 com.lgyz.qwfile、显示名 QW 文件），并提供 qwroot 提权助手接入点。"
+  },
+  {
+   "build": 101004,
+   "version": "1.1.0-4",
+   "date": "2026-11-21",
+   "notes": "修 iPhone 7/8（20pt 状态栏、无刘海）顶栏偏高：顶栏高度与文字块改用固定 pt（默认 56、底边 2、统计行 16、间距 2、路径行 20），不再整体乘 DPI 缩放，文字/图标贴到截图位置。修 deb 包信息页闪退：ar/tar 头解析改为定长字节解码（原来 stringWithUTF8String 读未终止的 60/512 字节头会越界），并整体加 @try 兜底与「关闭」按钮。修终端退出码 -1「无法启动 /bin/sh (2)」：新增 shell 探测（/var/jb/usr/bin/bash → /var/jb/bin/sh → /bin/sh …），安装 dpkg 改为 argv 直接执行（不经 shell），root 助手也按真实 shell 调用。"
+  },
+  {
+   "build": 101003,
+   "version": "1.1.0-3",
+   "date": "2026-11-21",
+   "notes": "deb 包信息页新增「选择图标图片」：选一张图自动裁成 128×128 PNG，写进 data.tar 的 Library/Application Support/MTFileIcons/<包名>.png，并把 control 的 Icon 改为安装后的 file:// 绝对路径；支持 gz/xz 的 data.tar，bz2 会明确提示。Sileo 源里的 com.lgyz.mtfile 条目改为使用 MT 应用图标。"
+  },
+  {
+   "build": 101002,
+   "version": "1.1.0-2",
+   "date": "2026-11-21",
+   "notes": "顶栏内容整体下移（底部留白 8→4pt）；关于弹层里「MT 管理器 + 版本号」文字块改为与左侧图标垂直居中对齐。长按菜单新增 deb 专用项：包信息（可改包名/插件名/版本/描述/图标，回写 control 并重建 deb，原包留 .mtbak）、终端安装（rootless/roothide 自动找 dpkg，输出可拷贝）、Sileo 安装（复制到 Documents 后走“打开方式”推给 Sileo）。"
+  },
+  {
+   "build": 101001,
+   "version": "1.1.0-1",
+   "date": "2026-11-21",
+   "notes": "版本号进入 1.1.0 线。底栏底色改为直接取文件列表的实际背景色（不再经过 bottomBarColor 映射），随主题刷新同步。压缩分卷改为内建实现：先正常打包到临时文件，再按分卷大小切片为 .001/.002…，不再调用设备上并不存在的 zip -s / 7z -v 命令（之前点执行直接报错）。"
+  },
+  {
+   "build": 171,
+   "version": "1.0.0-171",
+   "date": "2026-11-21",
+   "notes": "顶栏重排：三条杠/路径/三点改为从顶栏底边向上量固定像素（下边距 8、统计行 16、间距 2、路径行 22），顶栏高度按“安全区 + 两行文字 + 底部留白”兜底，不再用内容区中点算偏移；安全区取 max(safeArea, 状态栏) 而不再取 min，刘海机型上整条不会再被顶出屏幕。图标光学尺寸修正：加号不再放大（视觉偏大），左右箭头补到 1.45 倍、上下箭头与三点 1.12 倍，与同排图标齐平。"
+  },
+  {
+   "build": 170,
+   "version": "1.0.0-170",
+   "date": "2026-11-21",
+   "notes": "修图标模式分段控件：选中药丸原来是白色（MT 主题的 accent 就是纯白，文字看不见），改为固定蓝色 + 白字。底栏配色改为与文件列表同色（MTTheme cell），不再比列表深一档。补上缺失的 SVG「加号」路径（原来回退到系统细线 plus，和粗笔画图标不搭），并给 plus/fab_plus 加 1.3 倍光学补偿。"
+  },
+  {
+   "build": 169,
+   "version": "1.0.0-169",
+   "date": "2026-11-21",
+   "notes": "新增内置 MCP 服务（侧栏「MCP 服务」）：JSON-RPC 2.0 over HTTP，支持 initialize / tools/list / tools/call，提供 fs_list、fs_read、fs_write、fs_mkdir、fs_delete、fs_move、fs_stat、fs_search 八个文件工具；页面显示本机/局域网地址，可启动停止、改端口（默认 8737），右上角帮助/工具列表。长按两列菜单按安卓 MT 截图重排：卡片宽度收窄到约 72% 屏宽（240–320pt），行高 44，图标 22pt 统一缩放，文字 16pt，图标与文字间距 14pt，去掉顶部提示行，圆角 8。"
+  },
+  {
+   "build": 168,
+   "version": "1.0.0-168",
+   "date": "2026-11-21",
+   "notes": "重构图标渲染：内置 SVG 解析器补上椭圆弧（A 命令）转贝塞尔，修复带圆角图标“穿模”；24 网格图标统一按 viewBox 缩放居中，不再按笔画外框撑满，大小更一致。设置新增「图标模式：SVG 解析 / PNG 图片」，PNG 模式优先用包内 mt_action_*.png 模板着色，无对应图片时自动回退 SVG。切换后重启生效，图标大小调节仍保留。"
+  },
+  {
+   "build": 167,
+   "version": "1.0.0-167",
+   "date": "2026-11-20",
+   "notes": "Credits 补上 jailbreakdotparty/Filos 与 owngoal-dev/Fila 两个项目。"
+  },
+  {
+   "build": 166,
+   "version": "1.0.0-166",
+   "date": "2026-11-20",
+   "notes": "IPA 详情「目标系统」改为「编译 SDK」（取 DTSDKName）；压缩面板「APK 模式」改名「IPA 模式」；plist 查看器展开项按层级缩进；Credits 增加 Filza/FilzaEscaped；侧栏顶栏按遮罩同比例合成，与外层顶栏视觉一致；已安装应用页去掉导航栏，消除双顶栏。"
+  },
+  {
+   "build": 165,
+   "version": "1.0.0-165",
+   "date": "2026-11-20",
+   "notes": "新增 Root 提权助手（deb 装 setuid mtroothelper）+ Filza 脚本兼容，入口在长按「工具」菜单；侧栏扩展收成一个入口（内部 dylib 扩展 / Filza 脚本）；更新日志新版本在上；关于去掉登录、加 Credits；修复压缩包套娃退出后掉进临时目录；压缩包内可编辑并询问写回、可复制/移动进包；iCloud 与「我的 iPhone」不再显示容量；符号链接显示 ->。"
+  },
+  {
+   "build": 164,
+   "version": "1.0.0-164",
+   "date": "2026-11-20",
+   "notes": "侧栏内顶栏背景改用与主顶栏相同的 topBarColor（随自定义主题/深浅色同步），不再固定 #1E1E1E。"
+  },
+  {
+   "build": 163,
+   "version": "1.0.0-163",
+   "date": "2026-11-20",
+   "notes": "“我的 iPhone”应用文件夹改成“文件”App 样式（文件夹图标右下角叠小号 App 图标，不再是行尾独立图标）；更新检查改成跨进程联网：本进程失败后由内置 mtnethelper（或用系统 curl/wget）以独立进程联网并回传，越狱版不再受主进程网络权限限制。"
+  },
+  {
+   "build": 162,
+   "version": "1.0.0-162",
+   "date": "2026-11-20",
+   "notes": "“我的 iPhone”应用文件夹改成“文件”App 样式：文件夹图标右下角叠小号 App 图标；越狱版签名按 TrollStore 权限集重写（补 application-identifier、files 全路径读写、canmaplsdatabase、CommCenter data-allowed-write，去掉 skip-library-validation）修复联网。"
+  },
+  {
+   "build": 161,
+   "version": "1.0.0-161",
+   "date": "2026-11-20",
+   "notes": "压缩：除 zip 外不再依赖设备上的 7z/tar 命令，内置 libarchive 写包（7z/tar/tar.gz/tar.bz2/gzip）+ liblzma（tar.xz/xz），菜单去掉不可用的 tar.zst/tar.lz4；压缩完成自动刷新一次并从上到下出现，新文件名显示绿色，进入/退出/打开压缩包/重命名/重启后恢复；应用图标改用 UIImage 私有接口+包内 png 多路回退；更新检查增加 jsDelivr 多线路与 raw.githubusercontent/gitmirror 镜像，并回显真实错误。"
+  },
+  {
+   "build": 160,
+   "version": "1.0.0-160",
+   "date": "2026-11-20",
+   "notes": "iCloud 云盘不再空白：先解析 com~apple~CloudDocs 符号链接，再回退到 group.com.apple.CloudDocs 的 File Provider Storage；补 entitlements（container-required=false、storage.MobileDocuments、network.server）与本地网络用途说明/Bonjour，远程管理与更新检查可用。"
+  },
+  {
+   "build": 159,
+   "version": "1.0.0-159",
+   "date": "2026-11-20",
+   "notes": "“我的 iPhone”应用文件夹右侧显示应用图标（按下标取 iconDataForVariant，圆角贴在行右下角）；HTML 中 <style> 的 CSS 与 <script> 的 JS 分别按 CSS/JS 规则着色（注释、字符串、属性、关键字、数字、函数调用），不再只高亮标签。"
+  },
+  {
+   "build": 158,
+   "version": "1.0.0-158",
+   "date": "2026-11-20",
+   "notes": "真正修复“我的 iPhone”没有应用目录：157 里追加应用文件夹的代码被放进了压缩包列表方法 reloadVirtualZip（从没在真实目录执行），现移到 reloadData；HTML 高亮上限放宽到 3MB，兼容内嵌 base64 的单文件 HTML。"
+  },
+  {
+   "build": 157,
+   "version": "1.0.0-157",
+   "date": "2026-11-20",
+   "notes": "修复“我的 iPhone”不显示应用数据目录：共享判定改用 supportsOpenInPlace/LSApplicationRecord（原来查 Info.plist 的 LSSupportsOpeningDocumentsInPlace 恒为 nil），显示名优先用 FPAppMetadata 自定义名；HTML/XML/CSS 高亮改为正则整体着色（标签名、属性名、属性值、注释、实体），并放宽大文件上限、在 viewDidAppear 再刷一次。"
+  },
+  {
+   "build": 156,
+   "version": "1.0.0-156",
+   "date": "2026-11-20",
+   "notes": "修复侧栏「我的 iPhone」点了没反应：根目录改为读取容器 metadata 里的 MCMMetadataIdentifier 定位 FileProvider 本地存储（原实现拿 UUID 目录名去匹配，永远匹配不上，回退到 /var/mobile，和当前目录相同所以看起来没反应）。"
+  },
+  {
+   "build": 155,
+   "version": "1.0.0-155",
+   "date": "2026-11-20",
+   "notes": "“我的 iPhone”按文件 App 同款方案实现：根目录是真实的 FileProvider 本地存储，列表里再虚拟挂载各应用共享的 Documents 文件夹（只显示非空、同名去重），在应用文件夹里“上级”直接回到我的 iPhone。"
+  },
+  {
+   "build": 154,
+   "version": "1.0.0-154",
+   "date": "2026-11-18",
+   "notes": "终端内核换成 NewTerm（hbang/NewTerm）的 VT100 引擎：完整 VT 解析、256 色/背景色、滚动历史与屏幕尺寸同步，替换原来的手写 ANSI 解析。"
+  },
+  {
+   "build": 153,
+   "version": "1.0.0-153",
+   "date": "2026-11-17",
+   "notes": "下拉曲线改成上下往返：前半程从顶部下探到“阈值的一半”，后半程再收回顶部；到阈值不松手即刷新；长按达到时长阈值立即弹出菜单，不必抬手。"
+  },
+  {
+   "build": 152,
+   "version": "1.0.0-152",
+   "date": "2026-11-17",
+   "notes": "下拉曲线改为二次贝塞尔抛物线，底部圆润不再是尖角；深度仍为下拉进度 × 阈值的一半，一次下拉只走一遍。"
+  },
+  {
+   "build": 151,
+   "version": "1.0.0-151",
+   "date": "2026-11-17",
+   "notes": "长按菜单、多选底栏、编辑器保存按钮换成 Material 风格矢量图标：复制/移动/删除/重命名/工具/压缩/解压到/属性/分享/打开方式/添加书签/保存，均为随包 PNG（1x/2x/3x）、模板着色。"
+  },
+  {
+   "build": 150,
+   "version": "1.0.0-150",
+   "date": "2026-11-17",
+   "notes": "下拉刷新曲线回退到 144 版：整条顶边平滑下凸成单峰，最低点 = 阈值的一半，无左右竖线；并去掉刷新态里重复滑动的动画，一次下拉只动一次。"
+  },
+  {
+   "build": 149,
+   "version": "1.0.0-149",
+   "date": "2026-11-17",
+   "notes": "下拉刷新按 MT 原版还原：顶边保持水平，黑色圆弧水滴贴顶栏底边随下拉从最左扫到最右，一次下拉只扫一遍（不再循环多跑）；深度浅（≤0.075 屏宽）；达到阈值不松手即刷新，随后文件从上到下依次出现；阈值可在设置自定义。"
+  },
+  {
+   "build": 148,
+   "version": "1.0.0-148",
+   "date": "2026-11-16",
+   "notes": "1) 终端去掉输入框，直接在终端里打字（按键写回 pty）；2) 播放器音符换成 Lucide 开源图标（ISC 许可），无封面时彩色圆盘 + 音符、播放旋转；3) 打开 .py/.sh 询问「编辑 / 在终端运行」，运行调用设备上的 python3 / sh；4) 关于弹窗加应用图标，标题与副标题左对齐图标；5) 修复压缩包内再开压缩包时路径跳到临时目录，顶栏保持「外层.zip/内层.zip」；6) 重命名/新建等输入弹窗改用安卓方形弹窗（默认开启）；7) 长按菜单动画：文件缓慢变亮、菜单只弹出不淡入、文件半程恢复、黑色背景延后 0.1s 淡入。"
+  },
+  {
+   "build": 147,
+   "version": "1.0.0-147",
+   "date": "2026-11-16",
+   "notes": "1) 下拉刷新按 MT 原版还原：顶边保持水平，黑色圆弧“水滴”贴着顶栏底边从最左滑到最右，深度浅、不再整条下凸；达到阈值后不松手即刷新，水滴循环滑动期间文件从上到下依次出现；2) 删除旧的左右拉长竖线；3) 刷新阈值可在设置里自定义（60–300，默认 120）。"
+  },
+  {
+   "build": 147,
+   "version": "1.0.0-147",
+   "date": "2026-11-16",
+   "notes": "修复下拉刷新曲线出现“中分”双峰：控制点不再向下过冲，改为单个平滑低谷，最低点随下拉从最左扫到最右。"
+  },
+  {
+   "build": 145,
+   "version": "1.0.0-145",
+   "date": "2026-11-16",
+   "notes": "1)「关于」/账号面板改为居中浮层：宽 87%、圆角 8pt、上下留白，头图/图标/标题/版本/行高按新截图比例缩放；2) 下拉刷新曲线最低点在整段阈值内从最左扫到最右，深度随下拉增长到阈值的一半。"
+  },
+  {
+   "build": 144,
+   "version": "1.0.0-144",
+   "date": "2026-11-16",
+   "notes": "下拉刷新曲线最大深度改为触发阈值的 50%（曲线最低点 = 阈值/2），随设置里的触发距离自动变化。"
+  },
+  {
+   "build": 143,
+   "version": "1.0.0-143",
+   "date": "2026-11-16",
+   "notes": "「关于」/账号面板按截图重做：全宽深灰面板、模糊壁纸渐变头图、左上应用图标、大号标题与「短版本 (完整版本)」、右上架构标识；六行列表使用实心图标 + 左对齐标题 + 右侧箭头，分隔线从文字起点延伸到右边，整体比例按面板宽度缩放。"
+  },
+  {
+   "build": 142,
+   "version": "1.0.0-142",
+   "date": "2026-11-16",
+   "notes": "下拉刷新曲线最下端抬高（最大深度 96→74pt）；到达阈值立即触发刷新，不必松手；阈值可在设置「下拉刷新触发距离」中自定义（80–260pt，默认 120pt）；刷新触发后列表回到顶部再播放文件入场动画。"
+  },
+  {
+   "build": 141,
+   "version": "1.0.0-141",
+   "date": "2026-11-16",
+   "notes": "修复检查更新里误显示 1.0.0-0（「更新内容」面板把本地 build 固定传 0）；localBuildNumber 增加包内 version.json 兜底；检查更新失败面板现在显示当前版本并列出常见原因（version.json 未上传/网络不可用/Pages 不可达）。"
+  },
+  {
+   "build": 140,
+   "version": "1.0.0-140",
+   "date": "2026-11-16",
+   "notes": "下拉刷新曲线重做：0→50% 从顶部下凸，50%→阈值向上收回，到达阈值后曲线消失并从上到下依次播放文件入场动画，同时执行刷新；删掉曲线左右两条竖直拉长线；修复检查更新时当前版本显示成 -1（旧 Packages 兜底路径误用 integerValue，改为取版本号最后一段，现显示 1.0.0-140）。"
+  },
+  {
+   "build": 139,
+   "version": "1.0.0-139",
+   "date": "2026-11-16",
+   "notes": "压缩面板的格式/压缩级别/分卷下拉不再用 UIButton.menu，改为自绘下拉列表（彻底绕开被外层手势吞掉 primary action 的问题）；安卓两列菜单的长按遮罩不再取消卡片内触摸，压缩包内条目改用与包外相同的两列布局，复制→解压到副文件夹、移动/删除/重命名灰态；iOS 长按菜单同步精简成与包外同序（重命名灰、复制→解压到副文件夹、移动灰、属性、删除灰）。"
+  },
+  {
+   "build": 138,
+   "version": "1.0.0-138",
+   "date": "2026-11-16",
+   "notes": "TrollStore 版「关于」架构显示 TROLLSTORE；TrollStore 版改用独立包名 com.lgyz.mtfile.trollstore；侧栏宽度默认值改为 300；包内新增 version.json（Termux 可用 unzip -p 直接提取），启动时静默检查一次更新，发现新版弹窗逐条列出落后的版本，按钮为「稍后 / 忽略此版 / 跳转 Sileo 更新」（TrollStore 版 Sileo 按钮置灰）。"
+  },
+  {
+   "build": 137,
+   "version": "1.0.0-137",
+   "date": "2026-11-16",
+   "notes": "修复「创建压缩文件」面板里 zip ▾ / 压缩级别 ▾ / 分卷 ▾ 点击无反应（遮罩的手势会吞掉卡片内按钮触摸，并且点卡片会被判成点遮罩）；压缩包内长按菜单改为与压缩包外一致的动作顺序与图标，移动/重命名/删除/复制副本置灰，复制改为解压到副文件夹；撤销上一版对下拉刷新的改动。"
+  },
+  {
+   "build": 136,
+   "version": "1.0.0-136",
+   "date": "2026-11-16",
+   "notes": "修正应用数据容器 / .app 图标右下角徽标的识别（LaunchServices + 容器元数据 + Assets.car 兜底，下拉刷新时重建映射）；下拉刷新改用手指按下位置为基准并增加可见提示文字，纵向手势完全交给列表；IPA「查看」直接进入 zip 虚拟目录；压缩包内条目长按菜单：移动置灰、复制改为解压到副文件夹，解压前弹窗确认目标。"
+  },
+  {
+   "build": 135,
+   "version": "1.0.0-135",
+   "date": "2026-11-16",
+   "notes": "应用数据容器（UUID 乱码目录）与 .app 文件夹图标右下角显示对应 App 图标（LaunchServices 映射 + Info.plist/Assets.car 兜底）；IPA 详情「查看」改为按 zip 浏览；压缩包内条目新增长按菜单（「移动」置灰、「复制」改为「解压到副文件夹」），解压前弹窗确认目标目录；修复下拉刷新点不开：纵向手势不再被多选手势抢占，列表不足一屏也可下拉。"
+  },
+  {
+   "build": 134,
+   "version": "1.0.0-134",
+   "date": "2026-11-13",
+   "notes": "检查更新改为读取仓库 changelog.json，发现新版本时弹窗直接展示该版本更新内容；侧栏「更新内容」面板从 JSON 拉取全部版本记录（读不到时回退内置记录）。 新增三架构 deb 自动传源脚本与源索引（Packages/gz/bz2/Release）生成脚本。"
+  },
+  {
+   "build": 133,
+   "version": "1.0.0-133",
+   "date": "2026-11-13",
+   "notes": "创建压缩面板补全：格式补 tar.zst / tar.lz4 / gzip / xz；级别补 仅存储 / 极速 / 快速 / 标准 / 最大 / 极限 / APK 模式；分卷补 10 / 25 / 50 / 100 MB / 自定义。 压缩包预览显示条目修改时间（libarchive 与内置 zip 解析 DOS 时间）。"
+  },
+  {
+   "build": 132,
+   "version": "1.0.0-132",
+   "date": "2026-11-13",
+   "notes": "解压与 IPA 提取改为后台线程 + 屏幕中间进度 HUD（逐条显示文件名）。 下拉刷新条目自上而下依次淡入上滑入场；黑波拉到底保持到入场播完再收回。 设置新增安卓 Material 方弹窗开关，开启后 App 内确认/提示走 Material 弹窗。"
+  },
+  {
+   "build": 131,
+   "version": "1.0.0-131",
+   "date": "2026-11-13",
+   "notes": "压缩包内文件预览临时目录改到已验证可写目录；zipv 虚拟条目跳过只读锁标。 MT 主题配色还原原始深色。"
+  },
+  {
+   "build": 130,
+   "version": "1.0.0-130",
+   "date": "2026-11-12",
+   "notes": "内置 7z 与 libarchive 条目名按 UTF-8 → GB18030 → Latin1 逐级解码。"
+  },
+  {
+   "build": 128,
+   "version": "1.0.0-128",
+   "date": "2026-11-11",
+   "notes": "刷新中把列表内容整体下移让位，黑弧只占上方空白、不再盖住前两行文件。"
+  },
+  {
+   "build": 127,
+   "version": "1.0.0-127",
+   "date": "2026-11-11",
+   "notes": "压缩包根目录直接使用打开时已读到的条目列表渲染，不再二次读取。 IPA 详情弹窗改为读取 IPA 内真实 App 图标。"
+  },
+  {
+   "build": 126,
+   "version": "1.0.0-126",
+   "date": "2026-11-10",
+   "notes": "下拉刷新头彻底固定在列表顶部，只有高度随下拉增长。 压缩包目录记录失效时自愈回根目录重新渲染，并缓存最近一次列举结果。"
+  },
+  {
+   "build": 125,
+   "version": "1.0.0-125",
+   "date": "2026-11-10",
+   "notes": "下拉刷新弧按下拉量实时跟随；压缩包打不开时弹窗直接给出 libarchive 诊断（format / 错误 / 前几条名字）。"
+  },
+  {
+   "build": 124,
+   "version": "1.0.0-124",
+   "date": "2026-11-10",
+   "notes": "修压缩包目录空白：条目名带前导「/」或「./」时虚拟目录首段变空串被整条丢弃，现统一规范化名字后再建目录。"
+  },
+  {
+   "build": 123,
+   "version": "1.0.0-123",
+   "date": "2026-11-09",
+   "notes": "压缩包读取按 Fila 的 ArchiveReader 对齐：open_fd 打开、每次调用套 UTF-8 locale、名字优先 pathname_utf8 再回退 GB18030。"
+  },
+  {
+   "build": 122,
+   "version": "1.0.0-122",
+   "date": "2026-11-09",
+   "notes": "修压缩包列表空白：条目名逐级解码；读不出目录时直接解压到同名文件夹并进入。"
+  },
+  {
+   "build": 121,
+   "version": "1.0.0-121",
+   "date": "2026-11-08",
+   "notes": "接入 libarchive 3.7.4 作为默认引擎：zip / 7z / rar / tar / gz / bz2 / xz / cab / iso 全格式浏览与解压。"
+  },
+  {
+   "build": 120,
+   "version": "1.0.0-120",
+   "date": "2026-11-08",
+   "notes": "内置 7-Zip（LZMA SDK 23.01）解码：7z 包可浏览 / 预览 / 解压；设置新增压缩包引擎手动选择。"
+  },
+  {
+   "build": 119,
+   "version": "1.0.0-119",
+   "date": "2026-11-07",
+   "notes": "IPA 优先判为安装包（不再被当压缩包打开）；单文件压缩也弹面板；压缩包内条目可直接预览；检查更新加 jsDelivr 镜像多源重试。"
+  },
+  {
+   "build": 118,
+   "version": "1.0.0-118",
+   "date": "2026-11-07",
+   "notes": "安卓式「创建压缩文件」面板（多种格式 / 密码 / 分卷 / 删源文件 / 另一窗口）、屏幕中间压缩进度、侧栏后台任务；文件列表下拉黑色弧形刷新动画；设置页安卓分组排版；补网络权限与 ATS，检查更新多源重试。"
+  }
+ ]
+}
