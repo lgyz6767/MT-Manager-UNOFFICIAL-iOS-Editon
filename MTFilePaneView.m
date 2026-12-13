@@ -2419,14 +2419,8 @@ static NSString *MTAppFolderName(id proxy, NSString *bid) {
 // 取应用图标：先试 UIKit 私有接口，再试 LaunchServices 图标数据，最后扫包内 png
 static UIImage *MTAppIconForProxy(id proxy) {
     NSString *bid = [proxy respondsToSelector:@selector(bundleIdentifier)] ? [proxy bundleIdentifier] : nil;
-    // 1) +[UIImage _applicationIconImageForBundleIdentifier:format:scale:]（SpringBoard 同款）
-    if (bid.length) {
-        SEL uiSel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
-        if ([UIImage respondsToSelector:uiSel]) {
-            id img = ((id (*)(id, SEL, id, int, double))objc_msgSend)((id)[UIImage class], uiSel, bid, 2, 3.0);
-            if ([img isKindOfClass:[UIImage class]]) return img;
-        }
-    }
+    // 别用 +[UIImage _applicationIconImageForBundleIdentifier:format:scale:]：
+    // 它会拉 IconServices 的 CoreImage 共享上下文，部分机器上在 CI::GLContext 空指针崩
     // 2) LSApplicationProxy 图标数据（多个 variant 都试）
     SEL dataSel = NSSelectorFromString(@"iconDataForVariant:");
     if ([proxy respondsToSelector:dataSel]) {
@@ -2865,7 +2859,7 @@ static UIImage *MTIconFromAppBundle(NSString *appPath) {
     return img;
 }
 
-// Assets.car 里没有独立 png 的 App：走 UIKit 私有方法取图标（做了 respondsToSelector 保护）
+// Assets.car 里没有独立 png 的 App：只取 LaunchServices 的 iconData，不碰 UIKit 私有图标接口
 static UIImage *MTAppIconForBundleID(NSString *bid) {
     if (!bid.length) return nil;
     static NSCache *cache = nil;
@@ -2873,27 +2867,26 @@ static UIImage *MTAppIconForBundleID(NSString *bid) {
     dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; cache.countLimit = 256; });
     UIImage *hit = [cache objectForKey:bid];
     if (hit) return hit;
-    SEL sel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
-    Class cls = [UIImage class];
-    if ([cls respondsToSelector:sel]) {
-        NSMethodSignature *sig = [cls methodSignatureForSelector:sel];
-        if (sig.numberOfArguments == 5) {
-            NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
-            inv.target = cls;
-            inv.selector = sel;
-            NSString *b = bid;
-            int fmt = 2;
-            CGFloat scale = 3.0;
-            [inv setArgument:&b atIndex:2];
-            [inv setArgument:&fmt atIndex:3];
-            [inv setArgument:&scale atIndex:4];
-            [inv invoke];
-            __unsafe_unretained id ret = nil;
-            [inv getReturnValue:&ret];
-            if ([ret isKindOfClass:[UIImage class]]) {
-                [cache setObject:ret forKey:bid];
-                return ret;
+    Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
+    if (wsCls) {
+        id ws = [wsCls performSelector:NSSelectorFromString(@"defaultWorkspace")];
+        SEL allSel = NSSelectorFromString(@"allInstalledApplications");
+        NSArray *apps = [ws respondsToSelector:allSel] ? [ws performSelector:allSel] : nil;
+        for (id p in apps) {
+            SEL bSel = NSSelectorFromString(@"bundleIdentifier");
+            NSString *b = [p respondsToSelector:bSel] ? [p performSelector:bSel] : nil;
+            if (![b isEqualToString:bid]) continue;
+            SEL dataSel = NSSelectorFromString(@"iconDataForVariant:");
+            if ([p respondsToSelector:dataSel]) {
+                for (int v = 2; v >= 0; v--) {
+                    id d = ((id (*)(id, SEL, int))objc_msgSend)(p, dataSel, v);
+                    if ([d isKindOfClass:[NSData class]] && [(NSData *)d length]) {
+                        UIImage *img = [UIImage imageWithData:d];
+                        if (img) { [cache setObject:img forKey:bid]; return img; }
+                    }
+                }
             }
+            break;
         }
     }
     return nil;

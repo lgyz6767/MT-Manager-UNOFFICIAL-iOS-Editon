@@ -1,4 +1,5 @@
 #import "MTOpenWithController.h"
+#import <objc/message.h>
 #import <sys/stat.h>
 #import "MTExtV2.h"
 #import "MTFileItem.h"
@@ -97,7 +98,9 @@ static UIImage *MTAppIconForBundle(NSURL *bundleURL) {
     return nil;
 }
 
-// 第三方 App 图标（Assets.car-only 的走 UIKit 私有方法）
+// 第三方 App 图标：只走 LaunchServices 的图标数据 + 包内 png。
+// 不能用 +[UIImage _applicationIconImageForBundleIdentifier:format:scale:]：
+// 那条路会拉 IconServices 的 CoreImage 共享上下文，在部分机器上 CI::GLContext 空指针崩
 static UIImage *MTAppIconForBID(NSString *bid) {
     if (!bid.length) return nil;
     static NSCache *cache = nil;
@@ -105,24 +108,33 @@ static UIImage *MTAppIconForBID(NSString *bid) {
     dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; cache.countLimit = 256; });
     UIImage *hit = [cache objectForKey:bid];
     if (hit) return hit;
-    SEL sel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
-    Class cls = [UIImage class];
-    if ([cls respondsToSelector:sel]) {
-        NSMethodSignature *sig = [cls methodSignatureForSelector:sel];
-        if (sig.numberOfArguments == 5) {
-            NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
-            inv.target = cls;
-            inv.selector = sel;
-            NSString *b = bid;
-            int fmt = 2;
-            CGFloat scale = 3.0;
-            [inv setArgument:&b atIndex:2];
-            [inv setArgument:&fmt atIndex:3];
-            [inv setArgument:&scale atIndex:4];
-            [inv invoke];
-            __unsafe_unretained id ret = nil;
-            [inv getReturnValue:&ret];
-            if ([ret isKindOfClass:[UIImage class]]) { [cache setObject:ret forKey:bid]; return ret; }
+
+    Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
+    if (wsCls) {
+        id ws = [wsCls performSelector:NSSelectorFromString(@"defaultWorkspace")];
+        SEL allSel = NSSelectorFromString(@"allInstalledApplications");
+        NSArray *apps = [ws respondsToSelector:allSel] ? [ws performSelector:allSel] : nil;
+        for (id p in apps) {
+            SEL bSel = NSSelectorFromString(@"bundleIdentifier");
+            NSString *b = [p respondsToSelector:bSel] ? [p performSelector:bSel] : nil;
+            if (![b isEqualToString:bid]) continue;
+            SEL dataSel = NSSelectorFromString(@"iconDataForVariant:");
+            if ([p respondsToSelector:dataSel]) {
+                for (int v = 2; v >= 0; v--) {
+                    id d = ((id (*)(id, SEL, int))objc_msgSend)(p, dataSel, v);
+                    if ([d isKindOfClass:[NSData class]] && [(NSData *)d length]) {
+                        UIImage *img = [UIImage imageWithData:d];
+                        if (img) { [cache setObject:img forKey:bid]; return img; }
+                    }
+                }
+            }
+            SEL uSel = NSSelectorFromString(@"bundleURL");
+            id u = [p respondsToSelector:uSel] ? [p performSelector:uSel] : nil;
+            if ([u isKindOfClass:[NSURL class]]) {
+                UIImage *img = MTAppIconForBundle(u);
+                if (img) { [cache setObject:img forKey:bid]; return img; }
+            }
+            break;
         }
     }
     return nil;
