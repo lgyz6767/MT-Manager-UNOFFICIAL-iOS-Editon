@@ -7,6 +7,7 @@
 #import "MTIconScale.h"
 #import "MTHaptic.h"
 #import "MTMaterialRipple.h"
+#import "MTM3Controls.h"
 #import "MTiPadCompat.h"
 #import <objc/runtime.h>
 
@@ -62,6 +63,7 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
 @property (nonatomic, strong) UISwitch *textSwitch;
 @property (nonatomic, strong) UISwitch *lockSwitch;
 @property (nonatomic, strong) UISwitch *androidAlertSwitch;
+@property (nonatomic, strong) UISwitch *m3Switch;
 @property (nonatomic, strong) UISlider *titleOffsetSlider;
 @property (nonatomic, strong) UILabel *titleOffsetValueLabel;
 @property (nonatomic, strong) UISwitch *shareLogSwitch;
@@ -269,6 +271,13 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
     _androidAlertSwitch.on = savedAlert ? [savedAlert boolValue] : YES;
     [_androidAlertSwitch addTarget:self action:@selector(androidAlertChanged:) forControlEvents:UIControlEventValueChanged];
     [_scroll addSubview:_androidAlertSwitch]; y += 40;
+
+    // 使用安卓 Material 3 控件：开关/滑块/弹窗全部换成本工程自绘的安卓同款
+    [self addLabel:@"使用安卓 Material 3 控件" frame:CGRectMake(16, y, w - 90, 20)];
+    _m3Switch = [[UISwitch alloc] initWithFrame:CGRectMake(w - 70, y - 6, 60, 30)];
+    _m3Switch.on = MTM3Enabled();
+    [_m3Switch addTarget:self action:@selector(m3ControlsChanged:) forControlEvents:UIControlEventValueChanged];
+    [_scroll addSubview:_m3Switch]; y += 40;
 
     // 列表字体大小
     [self addLabel:@"列表字体大小" frame:CGRectMake(16, y, w - 32, 20)]; y += 36;
@@ -1125,6 +1134,13 @@ static void MTSLog(NSString *fmt, ...) {
     [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"mt_lock_icon"];
     [[NSUserDefaults standardUserDefaults] synchronize];
     [[NSNotificationCenter defaultCenter] postNotificationName:MTThemeSettingsChangedNotification object:nil];
+}
+
+- (void)m3ControlsChanged:(UISwitch *)sw {
+    [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"mt_m3_controls"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    MTM3Install();
+    MTM3RefreshAll();
 }
 
 - (void)androidAlertChanged:(UISwitch *)sw {

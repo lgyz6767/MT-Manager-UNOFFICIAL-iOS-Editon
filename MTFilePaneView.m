@@ -1596,23 +1596,24 @@ static UIImage *MTActionIcon(NSString *action) {
 
     self.androidMenuBlocks = items;
     self.androidMenuItem = item;
-    CGFloat side = 18;
-    CGFloat bw = (cw - side * 2) / 2.0;
+    // 安卓 MT：菜单项本身贴到卡片左右边缘、直角，不做内缩圆角
+    CGFloat side = 0;
+    CGFloat bw = cw / 2.0;
     for (NSInteger i = 0; i < items.count; i++) {
         NSArray *it = items[i];
         NSInteger col = i % 2, row = i / 2;
         UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.frame = CGRectMake(side + col * bw, hintH + 8 + row * rowH, bw, rowH);
+        b.frame = CGRectMake(side + col * bw, hintH + row * rowH, bw, rowH);
         b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
         b.tag = i;
         b.tintColor = [MTTheme text];
         UIImage *actIcon = MTActionIcon(it[3]) ?: [UIImage systemImageNamed:it[1]];
-        UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(0, (rowH - 22) / 2.0, 22, 22)];
+        UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(18, (rowH - 22) / 2.0, 22, 22)];
         iconView.image = [actIcon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
         iconView.tintColor = [UIColor colorWithWhite:0.92 alpha:1.0];
         iconView.contentMode = UIViewContentModeScaleAspectFit;
         [b addSubview:iconView];
-        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(36, 0, bw - 40, rowH)];
+        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(18 + 22 + 14, 0, bw - (18 + 22 + 14) - 12, rowH)];
         lbl.text = it[0];
         lbl.font = [UIFont systemFontOfSize:16];
         lbl.textColor = [MTTheme text];
@@ -1628,7 +1629,7 @@ static UIImage *MTActionIcon(NSString *action) {
         [b addTarget:self action:@selector(androidMenuTap:) forControlEvents:UIControlEventTouchUpInside];
         b.clipsToBounds = YES;
         b.backgroundColor = [UIColor clearColor];
-        b.layer.cornerRadius = 8;
+        b.layer.cornerRadius = 0;   // 直角：与菜单卡片边缘对齐
         if (b.enabled) [MTMaterialRipple enableOnButton:b style:2];   // 安卓方形波浪（行本身直角）
         if (it.count > 4 && [it[4] boolValue]) { b.enabled = NO; b.alpha = 0.38; }   // 不可用项灰态（包内只读 / 文件夹分享 / 同目录移动）
         [host addSubview:b];

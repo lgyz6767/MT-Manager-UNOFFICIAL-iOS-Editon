@@ -61,8 +61,16 @@ static const void *kMTRippleBinderKey = &kMTRippleBinderKey;
 - (void)syncHost:(CGRect)bounds {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _host.frame = bounds;
-    _host.cornerRadius = [self cornerRadiusForBounds:bounds];
+    if (_style == 1) {
+        // 圆形按钮：裁剪区取居中的正方形，否则 40×28 的按钮会被裁成胶囊
+        CGFloat d = MIN(bounds.size.width, bounds.size.height);
+        _host.frame = CGRectMake((bounds.size.width - d) / 2.0,
+                                 (bounds.size.height - d) / 2.0, d, d);
+        _host.cornerRadius = d / 2.0;
+    } else {
+        _host.frame = bounds;
+        _host.cornerRadius = [self cornerRadiusForBounds:bounds];
+    }
     [CATransaction commit];
 }
 
@@ -86,6 +94,11 @@ static const void *kMTRippleBinderKey = &kMTRippleBinderKey;
 - (void)startAt:(CGPoint)p bounds:(CGRect)bounds {
     [_wave removeFromSuperlayer];   // 连点不叠圈
     _wave = nil;
+
+    // 触点换算到裁剪层坐标（style 1 的宿主是居中正方形，有偏移）
+    CGRect host = _host.frame;
+    p = CGPointMake(p.x - host.origin.x, p.y - host.origin.y);
+    bounds = CGRectMake(0, 0, host.size.width, host.size.height);
 
     // 终点半径 = 按压点到四个角里最远的那一个（Android RippleDrawable 同款）
     CGFloat dxf = bounds.size.width - p.x, dyf = bounds.size.height - p.y;
