@@ -1,8 +1,14 @@
 {
- "latest": 102041,
+ "latest": 102042,
  "latestVersion": "1.2.0-36",
  "package": "com.lgyz.mtfile",
  "versions": [
+  {
+   "build": 102042,
+   "version": "1.2.0-42",
+   "date": "",
+   "notes": "波纹按 Material 官方参数重写：从按压点长出（不再从中心炸开）、终点半径取按压点到最远角、展开 225ms / 淡入 75ms / 松手淡出 150ms，按住期间停在 12% 叠色不再自己消失，连点不叠圈；浅色底自动改用黑色波纹，深色底用白色。视觉上贴近 Android 的 state layer，顺手修掉旧实现每次点击都强制改按钮 clipsToBounds / 圆角的问题。"
+  },
   {
    "build": 102041,
    "version": "1.2.0-41",

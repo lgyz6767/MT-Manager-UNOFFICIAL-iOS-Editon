@@ -1,4 +1,5 @@
 {
+ "1.2.0-42": "波纹按 Material 官方参数重写：从按压点长出（不再从中心炸开）、终点半径取按压点到最远角、展开 225ms / 淡入 75ms / 松手淡出 150ms，按住期间停在 12% 叠色不再自己消失，连点不叠圈；浅色底自动改用黑色波纹，深色底用白色。视觉上贴近 Android 的 state layer，顺手修掉旧实现每次点击都强制改按钮 clipsToBounds / 圆角的问题。",
  "1.2.0-41": "新增 hotd0g 诊断入口（已安装应用 → ⋮ → hotd0g 诊断）：逐条打印 identity / connect / status / grant 与紧随其后的 readdir 结果，附 shim 原始日志，可一键复制；文件列表读目录失败时顶栏直接显示「无权限或读取失败：<原因>」，不再把 EPERM 显示成「文件夹 0 文件 0」；同时修复 ipa 装在越狱机上的误判——环境标签按真实越狱根判断，且未越狱/无沙盒两种形态的权限状态在诊断页一眼可分。",
  "1.2.0-40": "彻底移除 CoreImage 依赖：实测 iPad12,1 / iOS 18.1.1 上连软件渲染的 CIContext 都会崩，现在把 CIContext 构造统一返回 nil，图片亮度/饱和度与图标调节改用 CoreGraphics 实现，剩余的 UIGraphicsImageRenderer 全部换成经典位图上下文；iPad 弹出框锚点兜底（ActionSheet 未设 sourceView 会抛异常）随本版生效。",
  "1.2.0-39": "适配 iPad：不再以 iPhone 兼容窗口运行，支持全屏、四向转屏、台前调度改窗口大小与左右分屏；iPad 上弹出框自动补锚点，避免 ActionSheet 崩溃。新增 Hotd0g 版构建（独立包名 com.lgyz.mtfile.hotdog），只走 hotd0g 后端，不需要 App Group。",
