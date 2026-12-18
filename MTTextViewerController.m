@@ -9,6 +9,7 @@
 #import "MTWebViewController.h"
 
 static const long long kMaxEditableSize = 2 * 1024 * 1024;
+static const NSUInteger kMTWindowLines = 1200;   // 大文件窗口行数（可编辑窗口）
 static const CGFloat kGutterW = 28.0;   // 截图比例 78/1080 ≈ 7.2%，375pt 屏约 27pt
 
 @interface MTGutterView : UIView
@@ -18,6 +19,7 @@ static const CGFloat kGutterW = 28.0;   // 截图比例 78/1080 ≈ 7.2%，375pt
 @property (nonatomic, copy) NSArray<NSNumber *> *lineTops;   // 每个逻辑行首行的 y（自动换行后仍对齐）
 @property (nonatomic, assign) CGFloat lineHeight;
 @property (nonatomic, assign) CGFloat offsetY;
+@property (nonatomic, assign) NSInteger firstLineNumber;   // 大文件窗口模式下窗口首行的真实行号
 @end
 
 @implementation MTGutterView
@@ -35,7 +37,7 @@ static const CGFloat kGutterW = 28.0;   // 截图比例 78/1080 ≈ 7.2%，375pt
         NSInteger first0 = MAX(0, (NSInteger)floor(-top0 / h));
         NSInteger last0 = MIN(self.lineCount - 1, (NSInteger)ceil((CGRectGetHeight(self.bounds) - top0) / h));
         for (NSInteger i = first0; i <= last0; i++) {
-            NSString *str = [NSString stringWithFormat:@"%ld", (long)(i + 1)];
+            NSString *str = [NSString stringWithFormat:@"%ld", (long)(i + MAX(1, self.firstLineNumber))];
             [str drawInRect:CGRectMake(0, top0 + i * h, self.bounds.size.width - 5, h) withAttributes:attrs];
         }
         return;
@@ -43,7 +45,7 @@ static const CGFloat kGutterW = 28.0;   // 截图比例 78/1080 ≈ 7.2%，375pt
     for (NSInteger i = 0; i < (NSInteger)self.lineTops.count; i++) {
         CGFloat y = top + [self.lineTops[i] doubleValue];
         if (y + h < -h || y > CGRectGetHeight(self.bounds)) continue;
-        NSString *str = [NSString stringWithFormat:@"%ld", (long)(i + 1)];
+        NSString *str = [NSString stringWithFormat:@"%ld", (long)(i + MAX(1, self.firstLineNumber))];
         [str drawInRect:CGRectMake(0, y, self.bounds.size.width - 5, h) withAttributes:attrs];
     }
 }
@@ -54,6 +56,40 @@ static UIColor *MTEdColor(NSUInteger rgb) {
                            green:((rgb >> 8) & 0xFF) / 255.0
                             blue:(rgb & 0xFF) / 255.0 alpha:1.0];
 }
+
+
+// 大文件右侧缩略进度条：拖动直接跳行
+@interface MTWinThumbView : UIView
+@property (nonatomic, copy) void (^onDrag)(CGFloat frac);
+@property (nonatomic, assign) CGFloat frac;
+@end
+
+@implementation MTWinThumbView {
+    UIPanGestureRecognizer *_pan;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = [UIColor colorWithWhite:0.72 alpha:0.42];
+        self.layer.cornerRadius = 2.0;
+        self.userInteractionEnabled = YES;
+        _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(mtHandlePan:)];
+        [self addGestureRecognizer:_pan];
+    }
+    return self;
+}
+- (void)mtHandlePan:(UIPanGestureRecognizer *)g {
+    UIView *sup = self.superview;
+    if (!sup) return;
+    CGPoint p = [g locationInView:sup];
+    CGFloat trackTop = self.frame.origin.y - (self.frame.origin.y - 24.0);
+    CGFloat inner = (p.y - self.frame.size.height / 2.0);
+    CGFloat span = MAX(1.0, sup.bounds.size.height - self.frame.size.height);
+    CGFloat frac = MAX(0.0, MIN(1.0, inner / span));
+    (void)trackTop;
+    self.frac = frac;
+    if (self.onDrag) self.onDrag(frac);
+}
+@end
 
 @interface MTTextViewerController () <UITextViewDelegate, MTBackable>
 @property (nonatomic, copy) NSString *path;
@@ -76,6 +112,21 @@ static UIColor *MTEdColor(NSUInteger rgb) {
 @property (nonatomic, assign) NSRange curLineRange;
 @property (nonatomic, assign) BOOL highlighting;
 @property (nonatomic, strong) dispatch_block_t highlightBlock;
+
+// 大文件窗口模式
+@property (nonatomic, assign) BOOL windowed;
+@property (nonatomic, assign, getter=isWindowing) BOOL windowing;   // 程序性改文本时置位，避免误判
+@property (nonatomic, assign) unsigned long long fileSizeBytes;
+@property (nonatomic, assign) unsigned long long workSize;
+@property (nonatomic, strong) NSMutableData *lineOffs;              // 工作副本里的行首字节偏移
+@property (nonatomic, copy) NSString *workPath;                     // tmp 工作副本
+@property (nonatomic, assign) unsigned long long winStartByte;
+@property (nonatomic, assign) unsigned long long winEndByte;
+@property (nonatomic, assign) NSUInteger winFirstLine;
+@property (nonatomic, assign) NSUInteger winLineCount;
+@property (nonatomic, copy) NSString *winOrig;
+@property (nonatomic, strong) UIView *thumb;
+@property (nonatomic, assign) CFTimeInterval suppressShiftUntil;   // 换窗口后短暂抑制边界触发，避免连环翻页
 @end
 
 @implementation MTTextViewerController
@@ -237,6 +288,7 @@ static UIColor *MTEdColor(NSUInteger rgb) {
     [self syncTextContainerWidth];
     [self updateGutter];
     [self updateInfo];
+    [self mtUpdateThumb];
 }
 
 #pragma mark - 顶部 / 信息 / 底栏
@@ -364,7 +416,24 @@ static UIColor *MTEdColor(NSUInteger rgb) {
 - (void)loadContent {
     NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:self.path error:NULL];
     long long size = [attrs[NSFileSize] longLongValue];
-    if (size > kMaxEditableSize) { _readOnly = YES; _textView.editable = NO; }
+    _fileSizeBytes = (unsigned long long)MAX(0LL, size);
+    if (size > kMaxEditableSize && !self.forceHex) {
+        // 大文件：不进内存、也不锁成只读——按窗口装载，窗口内照常编辑
+        _windowed = YES;
+        if (![self mtMakeWorkingCopy]) {
+            _windowed = NO;
+            _readOnly = YES;
+            _textView.editable = NO;
+            _textView.text = @"（无法创建临时副本，文件过大）";
+            return;
+        }
+        [self mtBuildLineIndex];
+        [self mtSetupThumb];
+        [self mtLoadWindowFirstLine:0 anchorLine:0];
+        self.dirty = NO;
+        self.readOnly = self->_textView.isEditable == NO;
+        return;
+    }
     if (self.forceHex) {
         _readOnly = YES;
         _textView.editable = NO;
@@ -802,7 +871,10 @@ static BOOL MTIsIdentChar(unichar c) {
 #pragma mark - 行号 / 状态
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    if ([keyPath isEqualToString:@"contentOffset"]) [self updateGutter];
+    if ([keyPath isEqualToString:@"contentOffset"]) {
+        [self updateGutter];
+        if (_windowed) { [self mtCheckWindowScroll]; [self mtUpdateThumb]; }
+    }
 }
 
 - (void)updateGutter {
@@ -833,6 +905,7 @@ static BOOL MTIsIdentChar(unichar c) {
     }
     if (total == 0) { [tops addObject:@(_textView.textContainerInset.top)]; total = 1; }
     _gutterView.lineTops = tops;
+    _gutterView.firstLineNumber = _windowed ? (NSInteger)_winFirstLine + 1 : 1;
     _gutterView.lineCount = MAX(lines, total);
     _gutterView.frame = _gutter.bounds;
     _gutterView.lineHeight = self.lineH;
@@ -848,9 +921,15 @@ static BOOL MTIsIdentChar(unichar c) {
     NSUInteger loc = MIN(r.location, text.length);
     NSString *pre = [text substringToIndex:loc];
     NSInteger line = [[pre componentsSeparatedByString:@"\n"] count];
+    if (_windowed) line += (NSInteger)_winFirstLine;
     NSUInteger lastNL = [pre rangeOfString:@"\n" options:NSBackwardsSearch].location;
     NSInteger col = (lastNL == NSNotFound) ? (NSInteger)loc + 1 : (NSInteger)(loc - lastNL);
-    _infoLabel.text = [NSString stringWithFormat:@"%ld:%ld   UTF-8", (long)line, (long)col];
+    if (_windowed) {
+        NSUInteger total = MAX((NSUInteger)1, [self mtLineCount]);
+        _infoLabel.text = [NSString stringWithFormat:@"%ld/%lu  %ld:%ld", (long)line, (unsigned long)total, (long)line, (long)col];
+    } else {
+        _infoLabel.text = [NSString stringWithFormat:@"%ld:%ld   UTF-8", (long)line, (long)col];
+    }
 }
 
 - (void)textViewDidChangeSelection:(UITextView *)tv { [self updateInfo]; }
@@ -883,6 +962,7 @@ static BOOL MTIsIdentChar(unichar c) {
     UIButton *save = [self->_topBar viewWithTag:804];
     if (!save) return;
     BOOL on = self->_dirty && !self->_readOnly;
+    if (self->_windowed) on = self->_dirty;
     save.enabled = on;
     save.alpha = on ? 1.0 : 0.42;
     save.tintColor = MTEdColor(on ? 0xE3E3E3 : 0x727272);
@@ -895,6 +975,7 @@ static BOOL MTIsIdentChar(unichar c) {
 }
 
 - (void)textViewDidChange:(UITextView *)tv {
+    if (self.windowing) return;
     if (!self.highlighting) self.dirty = YES;
     [self updateSaveButton];
     [self updateGutter];
@@ -1116,6 +1197,14 @@ static BOOL MTIsIdentChar(unichar c) {
     [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [ac addAction:[UIAlertAction actionWithTitle:@"跳转" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         NSInteger line = [ac.textFields.firstObject.text integerValue];
+        if (self->_windowed) {
+            NSUInteger total = [self mtLineCount];
+            if (line < 1 || line > (NSInteger)total) { [self toast:@"行号超出范围"]; return; }
+            [self mtCommitWindowEdits];
+            NSInteger idx = line - 1;
+            [self mtLoadWindowFirstLine:MAX(0, idx - 6) anchorLine:idx];
+            return;
+        }
         NSString *t = self->_textView.text ?: @"";
         NSArray *lines = [t componentsSeparatedByString:@"\n"];
         if (line < 1 || line > (NSInteger)lines.count) { [self toast:@"行号超出范围"]; return; }
@@ -1129,6 +1218,7 @@ static BOOL MTIsIdentChar(unichar c) {
 }
 
 - (void)promptSearch {
+    if (_windowed) { [self mtSearchPromptWindowed]; return; }
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"搜索" message:nil preferredStyle:UIAlertControllerStyleAlert];
     [ac addTextFieldWithConfigurationHandler:nil];
     [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -1146,6 +1236,25 @@ static BOOL MTIsIdentChar(unichar c) {
 }
 
 - (void)gotoNextOccurrence {
+    if (_windowed) {
+        NSString *sel0 = [_textView.text substringWithRange:_textView.selectedRange];
+        if (!sel0.length) { [self toast:@"先选中一段文字再查找"]; return; }
+        unsigned long long vStart = [self mtOffsetOfLine:_winFirstLine];
+        unsigned long long pre = [[_winOrig substringToIndex:MIN(_textView.selectedRange.location, _winOrig.length)]
+                                  lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        unsigned long long cur = vStart + pre + [[_textView.text substringWithRange:_textView.selectedRange] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        [self toast:@"搜索中…"];
+        __weak typeof(self) ws = self;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSUInteger len = 0;
+            unsigned long long v = [ws mtFind:sel0 fromVirtual:cur forward:YES foundLength:&len];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (v == ULLONG_MAX) { [ws toast:@"没有更多"]; return; }
+                [ws mtSelectVirtualOffset:v length:len];
+            });
+        });
+        return;
+    }
     NSString *sel = [_textView.text substringWithRange:_textView.selectedRange];
     if (!sel.length) { [self toast:@"先选中一段文字再查找"]; return; }
     NSString *t = _textView.text;
@@ -1157,6 +1266,25 @@ static BOOL MTIsIdentChar(unichar c) {
 }
 
 - (void)gotoPrevOccurrence {
+    if (_windowed) {
+        NSString *sel0 = [_textView.text substringWithRange:_textView.selectedRange];
+        if (!sel0.length) { [self toast:@"先选中一段文字再查找"]; return; }
+        unsigned long long vStart = [self mtOffsetOfLine:_winFirstLine];
+        unsigned long long pre = [[_winOrig substringToIndex:MIN(_textView.selectedRange.location, _winOrig.length)]
+                                  lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        unsigned long long cur = vStart + pre;
+        [self toast:@"搜索中…"];
+        __weak typeof(self) ws = self;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSUInteger len = 0;
+            unsigned long long v = [ws mtFind:sel0 fromVirtual:cur forward:NO foundLength:&len];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (v == ULLONG_MAX) { [ws toast:@"没有更早的匹配"]; return; }
+                [ws mtSelectVirtualOffset:v length:len];
+            });
+        });
+        return;
+    }
     NSString *sel = [_textView.text substringWithRange:_textView.selectedRange];
     if (!sel.length) { [self toast:@"先选中一段文字再查找"]; return; }
     NSString *t = _textView.text;
@@ -1228,6 +1356,7 @@ static BOOL MTIsIdentChar(unichar c) {
 - (void)saveTapped {
     if (self.virtualZipPath.length) { [self confirmSaveToZip]; return; }
     if (_readOnly) { [self toast:@"只读文件，无法保存"]; return; }
+    if (_windowed) { [self mtSaveWindowed]; return; }
     NSError *err = nil;
     BOOL ok = [_textView.text writeToFile:self.path atomically:YES encoding:NSUTF8StringEncoding error:&err];
     if (!ok && [MTRootFS available]) {
@@ -1285,5 +1414,486 @@ static BOOL MTIsIdentChar(unichar c) {
     } completion:^(BOOL fin) { [label removeFromSuperview]; }];
 }
 
+
+#pragma mark - 大文件窗口模式（工作副本 + 行索引 + 按窗口编辑）
+
+// 做法：
+//  1. 超过 2MB 时就地拷一份「工作副本」到 tmp，之后所有读写都针对工作副本。
+//  2. 行索引 = 工作副本里每个逻辑行的首字节偏移（8 字节/行），1MB 分块流式扫出来。
+//  3. 编辑器里只放当前窗口的若干行；窗口内照常编辑、撤销、输入法。
+//  4. 离开窗口 / 保存时，把「新窗口文本」按字节直接替换工作副本里对应区间（流式重写），
+//     再重扫行索引。全程内存恒定，代价是一次顺序读写，和文件大小成正比、与窗口无关。
+//  5. 保存 = 工作副本覆盖原文件（保留权限/属主），不经过内存。
+
+- (NSUInteger)mtLineCount {
+    return _lineOffs.length / sizeof(unsigned long long);
+}
+
+- (unsigned long long)mtOffsetOfLine:(NSUInteger)i {
+    NSUInteger n = [self mtLineCount];
+    if (!n) return 0;
+    if (i >= n) return _workSize;
+    const unsigned long long *p = _lineOffs.bytes;
+    return p[i];
+}
+
+- (NSString *)mtWorkPath {
+    if (!_workPath) {
+        NSString *name = [NSString stringWithFormat:@"mt_lf_%lu.bin", (unsigned long)[self.path hash]];
+        _workPath = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+    }
+    return _workPath;
+}
+
+// 建工作副本（流式，1MB 一块）
+- (BOOL)mtMakeWorkingCopy {
+    NSString *dst = [self mtWorkPath];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm removeItemAtPath:dst error:NULL];
+    NSFileHandle *in = [NSFileHandle fileHandleForReadingAtPath:self.path];
+    if (!in) return NO;
+    [fm createFileAtPath:dst contents:[NSData data] attributes:nil];
+    NSFileHandle *out = [NSFileHandle fileHandleForWritingAtPath:dst];
+    if (!out) { [in closeFile]; return NO; }
+    BOOL ok = YES;
+    @try {
+        while (1) {
+            @autoreleasepool {
+                NSData *d = [in readDataOfLength:(1 << 20)];
+                if (!d.length) break;
+                [out writeData:d];
+            }
+        }
+    } @catch (NSException *e) { ok = NO; }
+    [out closeFile];
+    [in closeFile];
+    return ok;
+}
+
+// 扫工作副本建行索引
+- (void)mtBuildLineIndex {
+    _lineOffs = [NSMutableData data];
+    unsigned long long zero = 0;
+    [_lineOffs appendBytes:&zero length:sizeof(zero)];
+    NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:[self mtWorkPath]];
+    if (!fh) { _workSize = 0; return; }
+    unsigned long long abs = 0;
+    NSData *chunk = nil;
+    while ((chunk = [fh readDataOfLength:(1 << 20)]).length > 0) {
+        const char *b = chunk.bytes;
+        NSUInteger n = chunk.length;
+        for (NSUInteger i = 0; i < n; i++) {
+            if (b[i] == '\n') {
+                unsigned long long off = abs + i + 1;
+                [_lineOffs appendBytes:&off length:sizeof(off)];
+            }
+        }
+        abs += n;
+    }
+    [fh closeFile];
+    _workSize = abs;
+}
+
+// 窗口文本覆盖的行数（文本总落在行首边界上，末尾那个 '\n' 不算新行）
+- (NSUInteger)mtLineCountOfWindowText:(NSString *)t {
+    NSUInteger n = t.length;
+    if (!n) return 1;
+    NSUInteger nl = 0;
+    for (NSUInteger i = 0; i < n; i++) if ([t characterAtIndex:i] == '\n') nl++;
+    if (![t hasSuffix:@"\n"]) nl += 1;
+    return MAX((NSUInteger)1, nl);
+}
+
+- (NSString *)mtTextForVirtualStart:(unsigned long long)vStart length:(unsigned long long)vLen {
+    if (vStart > _workSize) return @"";
+    if (vStart + vLen > _workSize) vLen = _workSize - vStart;
+    NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:[self mtWorkPath]];
+    if (!fh) return @"";
+    NSData *d = nil;
+    @try {
+        [fh seekToFileOffset:vStart];
+        d = [fh readDataOfLength:(NSUInteger)vLen];
+    } @catch (__unused NSException *e) { d = nil; }
+    [fh closeFile];
+    NSString *s = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+    if (!s) s = [[NSString alloc] initWithData:d encoding:NSISOLatin1StringEncoding];
+    return s ?: @"";
+}
+
+- (void)mtLoadWindowFirstLine:(NSUInteger)first anchorLine:(NSInteger)anchor {
+    NSUInteger total = [self mtLineCount];
+    if (!total) return;
+    if (first >= total) first = total - 1;
+    NSUInteger end = MIN(first + kMTWindowLines, total);
+    if (end <= first) end = first + 1;
+    unsigned long long vStart = [self mtOffsetOfLine:first];
+    unsigned long long vEnd = (end < total) ? [self mtOffsetOfLine:end] : _workSize;
+    NSString *text = [self mtTextForVirtualStart:vStart length:(vEnd - vStart)];
+
+    self.windowing = YES;
+    self.suppressShiftUntil = CACurrentMediaTime() + 0.8;
+    _winFirstLine = first;
+    _winOrig = [text copy];
+    _textView.text = text;
+    _textView.editable = !_readOnly;
+    [_textView.undoManager removeAllActions];
+    self.windowing = NO;
+    _winLineCount = [self mtLineCountOfWindowText:text];
+    _winStartByte = vStart;
+    _winEndByte = vStart + (unsigned long long)[text lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+
+    [self applySyntaxHighlight];
+    [self updateGutter];
+    [self updateInfo];
+
+    NSInteger lineInWin = (anchor >= 0) ? (anchor - (NSInteger)first) : 0;
+    lineInWin = MAX(0, MIN(lineInWin, (NSInteger)_winLineCount - 1));
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self mtScrollToLineInWindow:lineInWin animated:NO];
+        [self updateGutter];
+        [self mtUpdateThumb];
+    });
+}
+
+- (void)mtScrollToLineInWindow:(NSInteger)lineInWin animated:(BOOL)animated {
+    NSString *t = _textView.text ?: @"";
+    if (!t.length) return;
+    NSInteger want = MAX(0, lineInWin);
+    NSUInteger loc = 0, seen = 0;
+    while (seen < want) {
+        NSRange r = [t rangeOfString:@"\n" options:0 range:NSMakeRange(loc, t.length - loc)];
+        if (r.location == NSNotFound) break;
+        loc = NSMaxRange(r);
+        seen++;
+    }
+    NSLayoutManager *lm = _textView.layoutManager;
+    [lm ensureLayoutForTextContainer:_textView.textContainer];
+    if (loc >= t.length) {
+        CGFloat maxY = MAX(0, _textView.contentSize.height - _textView.bounds.size.height);
+        [_textView setContentOffset:CGPointMake(0, maxY) animated:animated];
+        return;
+    }
+    NSRange gl = [lm glyphRangeForCharacterRange:NSMakeRange(loc, 1) actualCharacterRange:NULL];
+    CGRect r = [lm boundingRectForGlyphRange:gl inTextContainer:_textView.textContainer];
+    CGFloat y = MAX(0, r.origin.y + _textView.textContainerInset.top);
+    [_textView setContentOffset:CGPointMake(0, y) animated:animated];
+}
+
+// 把工作副本里 [start, end) 换成 data（流式重写，内存恒定）
+- (BOOL)mtReplaceWorkingRange:(unsigned long long)start end:(unsigned long long)end withData:(NSData *)data {
+    NSString *work = [self mtWorkPath];
+    NSString *tmp = [work stringByAppendingString:@".new"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm removeItemAtPath:tmp error:NULL];
+    [fm createFileAtPath:tmp contents:[NSData data] attributes:nil];
+    NSFileHandle *src = [NSFileHandle fileHandleForReadingAtPath:work];
+    NSFileHandle *dst = [NSFileHandle fileHandleForWritingAtPath:tmp];
+    if (!src || !dst) { [src closeFile]; [dst closeFile]; return NO; }
+    BOOL ok = YES;
+    @try {
+        unsigned long long cursor = 0;
+        while (cursor < start) {
+            @autoreleasepool {
+                unsigned long long n = MIN((unsigned long long)(1 << 20), start - cursor);
+                [src seekToFileOffset:cursor];
+                NSData *d = [src readDataOfLength:(NSUInteger)n];
+                if (!d.length) { ok = NO; break; }
+                [dst writeData:d];
+                cursor += d.length;
+            }
+        }
+        if (ok && data.length) [dst writeData:data];
+        if (ok) {
+            cursor = end;
+            while (cursor < _workSize) {
+                @autoreleasepool {
+                    unsigned long long n = MIN((unsigned long long)(1 << 20), _workSize - cursor);
+                    [src seekToFileOffset:cursor];
+                    NSData *d = [src readDataOfLength:(NSUInteger)n];
+                    if (!d.length) break;
+                    [dst writeData:d];
+                    cursor += d.length;
+                }
+            }
+        }
+    } @catch (NSException *e) { ok = NO; }
+    [dst closeFile];
+    [src closeFile];
+    if (!ok) { [fm removeItemAtPath:tmp error:NULL]; return NO; }
+    [fm removeItemAtPath:work error:NULL];
+    return [fm moveItemAtPath:tmp toPath:work error:NULL];
+}
+
+// 提交窗口编辑：文本 diff → 直接替换工作副本里的窗口字节区间 → 重扫索引
+- (void)mtCommitWindowEdits {
+    if (!_windowed || self.windowing) return;
+    NSString *now = _textView.text ?: @"";
+    NSString *orig = _winOrig ?: @"";
+    if ([now isEqualToString:orig]) return;
+    if (!now.length || !orig.length) { _winOrig = [now copy]; return; }
+
+    NSUInteger maxPre = MIN(now.length, orig.length);
+    NSUInteger pre = 0;
+    while (pre < maxPre && [now characterAtIndex:pre] == [orig characterAtIndex:pre]) pre++;
+    NSUInteger maxSuf = maxPre - pre;
+    NSUInteger suf = 0;
+    while (suf < maxSuf &&
+           [now characterAtIndex:now.length - 1 - suf] == [orig characterAtIndex:orig.length - 1 - suf]) suf++;
+
+    NSString *preStr = [orig substringToIndex:pre];
+    NSString *midStr = [now substringWithRange:NSMakeRange(pre, now.length - pre - suf)];
+    NSString *oldMid = [orig substringWithRange:NSMakeRange(pre, orig.length - pre - suf)];
+    unsigned long long delStart = _winStartByte + [preStr lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    unsigned long long delLen = [oldMid lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    NSData *ins = [midStr dataUsingEncoding:NSUTF8StringEncoding] ?: [NSData data];
+
+    if (![self mtReplaceWorkingRange:delStart end:(delStart + delLen) withData:ins]) {
+        [self toast:@"写入工作副本失败"];
+        return;
+    }
+    _winOrig = [now copy];
+    [self mtBuildLineIndex];   // 行索引重扫（顺序读，很快）
+    _winLineCount = [self mtLineCountOfWindowText:now];
+    _winEndByte = _winStartByte + [now lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    [self updateGutter];
+}
+
+// 滚到窗口两头时整体换窗口
+- (void)mtCheckWindowScroll {
+    if (!_windowed || self.windowing || self.highlighting) return;
+    if (CACurrentMediaTime() < self.suppressShiftUntil) return;
+    CGFloat y = _textView.contentOffset.y;
+    CGFloat h = _textView.bounds.size.height;
+    CGFloat contentH = _textView.contentSize.height;
+    if (contentH <= h + 1) return;
+    NSUInteger total = [self mtLineCount];
+    if (y + h > contentH - 160) {
+        if (_winFirstLine + _winLineCount >= total) return;
+        NSInteger topLine = (NSInteger)_winFirstLine + [self mtTopLineInWindow];
+        [self mtCommitWindowEdits];
+        NSUInteger nf = MAX(0, (NSInteger)_winFirstLine + (NSInteger)kMTWindowLines - 300);
+        [self mtLoadWindowFirstLine:nf anchorLine:topLine];
+    } else if (y < 40) {
+        if (_winFirstLine == 0) return;
+        NSInteger topLine = (NSInteger)_winFirstLine + [self mtTopLineInWindow];
+        [self mtCommitWindowEdits];
+        NSUInteger nf = (NSUInteger)MAX(0, (NSInteger)_winFirstLine - 300);
+        [self mtLoadWindowFirstLine:nf anchorLine:topLine];
+    }
+}
+
+- (NSInteger)mtTopLineInWindow {
+    NSString *t = _textView.text ?: @"";
+    if (!t.length) return 0;
+    NSLayoutManager *lm = _textView.layoutManager;
+    if (lm.numberOfGlyphs == 0) return 0;
+    CGFloat y = _textView.contentOffset.y + _textView.textContainerInset.top + 2;
+    NSUInteger gi = [lm glyphIndexForPoint:CGPointMake(4, y) inTextContainer:_textView.textContainer
+                fractionOfDistanceThroughGlyph:NULL];
+    NSUInteger ci = [lm characterIndexForGlyphAtIndex:MIN(gi, MAX((NSUInteger)0, lm.numberOfGlyphs - 1))];
+    ci = MIN(ci, t.length);
+    NSInteger lines = 0;
+    for (NSUInteger i = 0; i < ci; i++) if ([t characterAtIndex:i] == '\n') lines++;
+    return lines;
+}
+
+#pragma mark 缩略进度条
+
+- (void)mtSetupThumb {
+    if (_thumb) return;
+    _thumb = [[MTWinThumbView alloc] initWithFrame:CGRectZero];
+    __weak typeof(self) ws = self;
+    ((MTWinThumbView *)_thumb).onDrag = ^(CGFloat frac) { [ws mtJumpToFraction:frac]; };
+    [self.view addSubview:_thumb];
+}
+
+- (void)mtUpdateThumb {
+    if (!_thumb) return;
+    _thumb.hidden = !_windowed;
+    if (!_windowed) return;
+    NSUInteger total = MAX((NSUInteger)1, [self mtLineCount]);
+    CGFloat h = MAX(_textView.bounds.size.height, 1);
+    CGFloat contentH = MAX(_textView.contentSize.height, 1);
+    CGFloat visible = MIN(1.0, h / contentH);
+    CGFloat maxScroll = MAX(1, contentH - h);
+    CGFloat inner = MIN(1.0, MAX(0.0, _textView.contentOffset.y / maxScroll));
+    CGFloat frac = ((CGFloat)_winFirstLine + inner * (CGFloat)_winLineCount) / (CGFloat)total;
+    CGFloat trackH = MAX(80, h - 48);
+    CGFloat thumbH = MAX(36, trackH * visible);
+    CGFloat y = _textView.frame.origin.y + 24 + (trackH - thumbH) * MIN(1.0, MAX(0.0, frac));
+    _thumb.frame = CGRectMake(CGRectGetMaxX(_textView.frame) - 5, y, 4, thumbH);
+    ((MTWinThumbView *)_thumb).frac = frac;
+}
+
+- (void)mtJumpToFraction:(CGFloat)frac {
+    if (!_windowed) return;
+    NSUInteger total = [self mtLineCount];
+    if (!total) return;
+    [self mtCommitWindowEdits];
+    NSUInteger line = (NSUInteger)(frac * (CGFloat)(total - 1));
+    line = MIN(line, total - 1);
+    [self mtLoadWindowFirstLine:line anchorLine:-1];
+    [_textView setContentOffset:CGPointMake(0, 0) animated:NO];
+    [self updateInfo];
+}
+
+#pragma mark 保存（工作副本覆盖原文件）
+
+- (void)mtSaveWindowed {
+    [self mtCommitWindowEdits];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSDictionary *attrs = [fm attributesOfItemAtPath:self.path error:NULL];
+    NSString *work = [self mtWorkPath];
+    NSError *err = nil;
+    // 先尝试原子替换（同卷、可写时一步到位）
+    NSURL *src = [NSURL fileURLWithPath:work];
+    NSURL *dst = [NSURL fileURLWithPath:self.path];
+    BOOL ok = [fm replaceItemAtURL:dst withItemAtURL:src backupItemName:nil options:0 resultingItemURL:NULL error:&err];
+    if (!ok) {
+        // 无写权限（rootless 的系统路径）：交给 root 服务整份拷回去
+        NSString *copyFrom = [NSTemporaryDirectory() stringByAppendingPathComponent:@"mt_lf_install.bin"];
+        [fm removeItemAtPath:copyFrom error:NULL];
+        if ([fm copyItemAtPath:work toPath:copyFrom error:NULL] &&
+            [MTRootFS available] &&
+            [MTRootFS copyItemAtPath:copyFrom toPath:self.path error:&err]) {
+            [MTRootFS chmodPath:self.path mode:(int)[attrs[NSFilePosixPermissions] unsignedShortValue] error:NULL];
+            [MTRootFS chownPath:self.path uid:(int)[attrs[NSFileOwnerAccountID] intValue]
+                            gid:(int)[attrs[NSFileGroupOwnerAccountID] intValue] error:NULL];
+            ok = YES;
+        }
+        [fm removeItemAtPath:copyFrom error:NULL];
+    }
+    if (!ok) {
+        [MTAlertCenter showWithTitle:@"保存失败" message:err.localizedDescription ?: @"无权限写入该路径"];
+        return;
+    }
+    NSDictionary *a2 = [fm attributesOfItemAtPath:self.path error:NULL];
+    _fileSizeBytes = [a2[NSFileSize] longLongValue];
+    // 保存后原文件就是工作副本，重建工作副本 + 索引，保持后续编辑继续可用
+    [self mtMakeWorkingCopy];
+    [self mtBuildLineIndex];
+    self.dirty = NO;
+    [self updateSaveButton];
+    NSUInteger keep = MIN(_winFirstLine, MAX((NSUInteger)0, [self mtLineCount] - 1));
+    [self mtLoadWindowFirstLine:keep anchorLine:(NSInteger)keep];
+    [self toast:@"已保存"];
+}
+
+#pragma mark 全文搜索（按行块流式）
+
+- (unsigned long long)mtFind:(NSString *)q fromVirtual:(unsigned long long)from forward:(BOOL)forward foundLength:(NSUInteger *)foundLen {
+    if (!q.length) return ULLONG_MAX;
+    NSUInteger total = [self mtLineCount];
+    if (!total) return ULLONG_MAX;
+    const NSUInteger step = 300;
+    NSUInteger qLen = [q lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+
+    NSUInteger lo = 0, hi = total - 1;
+    while (lo < hi) {
+        NSUInteger mid = (lo + hi + 1) / 2;
+        if ([self mtOffsetOfLine:mid] <= from) lo = mid; else hi = mid - 1;
+    }
+    NSUInteger startLine = lo;
+
+    unsigned long long best = ULLONG_MAX;
+    NSUInteger i = forward ? startLine : 0;
+    while (i < total) {
+        NSUInteger j = MIN(i + step, total);
+        unsigned long long a = [self mtOffsetOfLine:i];
+        unsigned long long b = (j < total) ? [self mtOffsetOfLine:MIN(j + 2, total)] : _workSize;
+        NSString *s = [self mtTextForVirtualStart:a length:(b - a)];
+        if (s.length) {
+            NSRange scan = NSMakeRange(0, s.length);
+            while (scan.length) {
+                NSRange r = [s rangeOfString:q options:NSCaseInsensitiveSearch range:scan];
+                if (r.location == NSNotFound) break;
+                unsigned long long absOff = a + [[s substringToIndex:r.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+                if (forward) {
+                    if (absOff >= from) {
+                        if (foundLen) *foundLen = qLen;
+                        return absOff;
+                    }
+                } else if (absOff < from) {
+                    best = absOff;
+                    if (foundLen) *foundLen = qLen;
+                }
+                NSUInteger next = NSMaxRange(r);
+                if (next >= scan.length) break;
+                scan = NSMakeRange(next, s.length - next);
+            }
+        }
+        if (j >= total) break;
+        i += step;
+    }
+    return best;
+}
+
+- (NSUInteger)mtCharOffsetInString:(NSString *)s forUTF8Bytes:(unsigned long long)bytes {
+    NSUInteger i = 0, used = 0;
+    while (i < s.length && used < bytes) {
+        unichar c = [s characterAtIndex:i];
+        NSUInteger n = 1, adv;
+        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+            unichar c2 = [s characterAtIndex:i + 1];
+            if (c2 >= 0xDC00 && c2 <= 0xDFFF) n = 2;
+        }
+        if (n == 2) adv = 4;
+        else if (c < 0x80) adv = 1;
+        else if (c < 0x800) adv = 2;
+        else adv = 3;
+        if (used + adv > bytes) break;
+        used += adv;
+        i += n;
+    }
+    return i;
+}
+
+- (void)mtSelectVirtualOffset:(unsigned long long)v length:(NSUInteger)len {
+    NSUInteger total = [self mtLineCount];
+    if (!total) return;
+    NSUInteger lo = 0, hi = total - 1;
+    while (lo < hi) {
+        NSUInteger mid = (lo + hi + 1) / 2;
+        if ([self mtOffsetOfLine:mid] <= v) lo = mid; else hi = mid - 1;
+    }
+    NSUInteger line = lo;
+    unsigned long long lineStart = [self mtOffsetOfLine:line];
+    if (line < _winFirstLine || line >= _winFirstLine + _winLineCount) {
+        [self mtCommitWindowEdits];
+        [self mtLoadWindowFirstLine:MAX(0, (NSInteger)line - 20) anchorLine:(NSInteger)line];
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        NSString *t = self->_textView.text ?: @"";
+        unsigned long long rel = v - lineStart;
+        NSUInteger ci = [self mtCharOffsetInString:t forUTF8Bytes:rel];
+        NSUInteger l = MIN(len, t.length > ci ? t.length - ci : 0);
+        [self->_textView setSelectedRange:NSMakeRange(ci, l)];
+        [self->_textView scrollRangeToVisible:NSMakeRange(ci, 0)];
+        [self updateInfo];
+    });
+}
+
+- (void)mtSearchPromptWindowed {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"搜索整个文件"
+                                                               message:@"大文件为流式扫描"
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    [ac addTextFieldWithConfigurationHandler:nil];
+    __weak typeof(self) ws = self;
+    [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"查找" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *q = ac.textFields.firstObject.text;
+        if (!q.length) return;
+        [ws toast:@"搜索中…"];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSUInteger len = 0;
+            unsigned long long v = [ws mtFind:q fromVirtual:0 forward:YES foundLength:&len];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (v == ULLONG_MAX) { [ws toast:@"未找到"]; return; }
+                [ws mtSelectVirtualOffset:v length:len];
+            });
+        });
+    }]];
+    [self presentViewController:ac animated:YES completion:nil];
+}
 
 @end
