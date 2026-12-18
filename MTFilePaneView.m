@@ -132,6 +132,9 @@ static UIImage *MTFolderWithAppBadge(UIImage *folder, UIImage *app) {
 @property (nonatomic, assign) CFAbsoluteTime lastScrollTime;
 @property (nonatomic, strong) UIDocumentInteractionController *docController; // 第三方 app 打开
 @property (nonatomic, copy) NSString *searchQuery;
+@property (nonatomic, assign) BOOL deepSearch;              // 搜索走「递归子目录」
+@property (nonatomic, strong) NSArray<MTFileItem *> *deepResults;
+@property (nonatomic, assign) NSInteger deepToken;
 @property (nonatomic, copy) NSString *filterText;
 @property (nonatomic, assign) BOOL sortByName;
 @property (nonatomic, assign) BOOL sortDesc;          // 倒序（当前生效值）
@@ -1279,18 +1282,116 @@ static UIImage *MTFolderWithAppBadge(UIImage *folder, UIImage *app) {
 }
 
 - (void)setSearchQuery:(NSString *)query {
-    _searchQuery = query;
+    [self setSearchQuery:query recursive:YES];
+}
+
+- (void)setSearchQuery:(NSString *)query recursive:(BOOL)recursive {
+    _searchQuery = [query copy];
+    if (!query.length) {
+        _deepSearch = NO;
+        _deepResults = nil;
+        _deepToken++;
+        [self applyFilterAndSort];
+        [self.tableView reloadData];
+        [self updateEmptyState];
+        return;
+    }
+    if (!recursive || [self.currentDirectory hasPrefix:@"zipv://"]) {   // 只搜当前层
+        _deepSearch = NO;
+        _deepResults = nil;
+        [self applyFilterAndSort];
+        [self.tableView reloadData];
+        return;
+    }
+    _deepSearch = YES;
+    _deepResults = @[];
+    _deepToken++;
+    NSInteger token = _deepToken;
     [self applyFilterAndSort];
     [self.tableView reloadData];
+    [self updateEmptyState];
+    [self mtRunDeepSearch:query token:token];
+}
+
+// 递归扫子目录：后台跑，边扫边可取消（换路径/改关键词/退出搜索都会让 token 失效）
+- (void)mtRunDeepSearch:(NSString *)query token:(NSInteger)token {
+    NSString *base = [self.currentDirectory copy];
+    BOOL skipHidden = !self.hiddenFilesVisible;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSMutableArray<MTFileItem *> *hits = [NSMutableArray array];
+        const NSUInteger limit = 800;             // 命中上限
+        const NSUInteger visitLimit = 200000;     // 扫描条目上限（防止在 / 上把设备跑死）
+        NSUInteger visited = 0;
+        CFAbsoluteTime lastPush = 0;
+        NSArray *keys = @[NSURLIsDirectoryKey, NSURLFileSizeKey, NSURLContentModificationDateKey];
+        NSDirectoryEnumerationOptions opt = skipHidden ? NSDirectoryEnumerationSkipsHiddenFiles : 0;
+        NSDirectoryEnumerator *e = [fm enumeratorAtURL:[NSURL fileURLWithPath:base]
+                            includingPropertiesForKeys:keys options:opt
+                                         errorHandler:^BOOL(__unused NSURL *u, __unused NSError *err) { return YES; }];
+        for (NSURL *u in e) {
+            if (hits.count >= limit || visited >= visitLimit) break;
+            if ((++visited & 0x3FF) == 0) {                     // 每 1024 条检查一次是否已失效
+                if (token != self.deepToken) return;
+            }
+            NSString *full = u.path;
+            if (!full.length || full.length <= base.length) continue;
+            NSString *rel = [full substringFromIndex:base.length];
+            if ([rel hasPrefix:@"/"]) rel = [rel substringFromIndex:1];
+            if (!rel.length) continue;
+            NSString *last = [full lastPathComponent];
+            if (![last localizedCaseInsensitiveContainsString:query]) continue;
+            NSDictionary *vals = [u resourceValuesForKeys:keys error:NULL];
+            BOOL isDir = [vals[NSURLIsDirectoryKey] boolValue];
+            MTFileItem *it = [MTFileItem new];                  // 不走 itemWithPath:（它每条要 4 次 lstat）
+            it.path = full;
+            it.name = rel;                                      // 相对路径，和安卓 MT 一致
+            it.isDirectory = isDir;
+            it.size = [vals[NSURLFileSizeKey] longLongValue];
+            it.modDate = vals[NSURLContentModificationDateKey];
+            it.type = [MTFileStore typeForPath:full isDirectory:isDir];
+            [hits addObject:it];
+            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+            if (now - lastPush > 0.4 || hits.count == 1) {       // 节流：最多 2.5 次/秒刷新
+                lastPush = now;
+                NSArray *snap = [hits copy];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (token != self.deepToken) return;
+                    self.deepResults = snap;
+                    [self applyFilterAndSort];
+                    [self.tableView reloadData];
+                });
+            }
+        }
+        NSArray *final = [hits copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (token != self.deepToken) return;
+            self.deepResults = final;
+            [self applyFilterAndSort];
+            [self.tableView reloadData];
+            [self updateEmptyState];
+        });
+    });
 }
 
 - (BOOL)hasActiveSearch {
     return _searchQuery.length > 0;
 }
 
+- (NSString *)activeSearchQuery {
+    return _searchQuery;
+}
+
+- (NSUInteger)visibleItemCount {
+    return self.filteredItems.count;
+}
+
 - (void)exitSearch {
     if (!_searchQuery.length) return;
     _searchQuery = nil;
+    _deepSearch = NO;
+    _deepResults = nil;
+    _deepToken++;
     [self applyFilterAndSort];
     [self.tableView reloadData];
     [self scrollToTopAnimated:YES];
@@ -2309,7 +2410,7 @@ static UIImage *MTActionIcon(NSString *action) {
 
 - (void)updateEmptyState {
     UILabel *l = (UILabel *)[self viewWithTag:9001];
-    BOOL empty = self.filteredItems.count <= 1;   // 只有 ".." 视为空
+    BOOL empty = self.deepSearch ? (self.filteredItems.count == 0) : (self.filteredItems.count <= 1);   // 只有 ".." 视为空
     if (!empty) { l.hidden = YES; return; }
     if (!l) {
         l = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -2321,8 +2422,9 @@ static UIImage *MTActionIcon(NSString *action) {
         l.backgroundColor = [UIColor clearColor];
         [self addSubview:l];
     }
-    l.text = [self.currentDirectory hasPrefix:@"zipv://"] ? @"压缩包内没有可读取的条目\n（可能已加密或为分卷压缩）"
-                                                           : @"这里没有文件";
+    if (self.deepSearch) l.text = @"没有匹配的文件\n（已搜索包含子目录的全部层级）";
+    else l.text = [self.currentDirectory hasPrefix:@"zipv://"] ? @"压缩包内没有可读取的条目\n（可能已加密或为分卷压缩）"
+                                                               : @"这里没有文件";
     l.frame = CGRectMake(16, CGRectGetMidY(self.bounds) - 30, self.bounds.size.width - 32, 60);
     l.hidden = NO;
     [self bringSubviewToFront:l];
@@ -2661,8 +2763,8 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
 }
 
 - (void)applyFilterAndSort {
-    NSArray *src = self.items;
-    if (self.searchQuery.length) {
+    NSArray *src = self.deepSearch ? (self.deepResults ?: @[]) : self.items;
+    if (!self.deepSearch && self.searchQuery.length) {
         src = [src filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"name CONTAINS[cd] %@", self.searchQuery]];
     }
     if (self.filterText.length) {
@@ -2706,8 +2808,7 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
         if (self.sortMode == 0) {
             r = [a.name localizedStandardCompare:b.name];
         } else if (self.sortMode == 2) {
-            NSDate *da = [[NSFileManager defaultManager] attributesOfItemAtPath:a.path error:NULL][NSFileModificationDate];
-            NSDate *db = [[NSFileManager defaultManager] attributesOfItemAtPath:b.path error:NULL][NSFileModificationDate];
+            NSDate *da = a.modDate, *db = b.modDate;
             r = (da && db) ? [db compare:da] : NSOrderedSame;
         } else if (self.sortMode == 3) {
             r = [a.path.pathExtension localizedStandardCompare:b.path.pathExtension];
@@ -2725,7 +2826,8 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
     self.parentItem.path = [self.currentDirectory hasPrefix:@"zipv://"]
         ? [MTFilePaneView virtualParentOf:self.currentDirectory]
         : [self.currentDirectory stringByDeletingLastPathComponent];
-    self.filteredItems = [NSMutableArray arrayWithObject:self.parentItem];
+    self.filteredItems = [NSMutableArray array];
+    if (!self.deepSearch) [self.filteredItems addObject:self.parentItem];   // 搜索结果里不放 ".."
     [self.filteredItems addObjectsFromArray:src];
 }
 

@@ -620,6 +620,11 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
         self.topInfoLabel.text = [NSString stringWithFormat:@"无权限或读取失败：%@", st[@"error"]];
         return;
     }
+    if (self.primaryPane.hasActiveSearch) {
+        NSUInteger hit = [self.primaryPane visibleItemCount];
+        self.topInfoLabel.text = [NSString stringWithFormat:@"搜索「%@」：%lu 项（含子目录）", self.primaryPane.activeSearchQuery ?: @"", (unsigned long)hit];
+        return;
+    }
     if (self.primaryPane.multiSelectMode) {
         NSUInteger n = [self.primaryPane selectedItems].count;
         self.topInfoLabel.text = [NSString stringWithFormat:@"文件夹: %@  文件: %@  已选: %lu", st[@"dirs"], st[@"files"], (unsigned long)n];
@@ -2272,7 +2277,7 @@ static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
     b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
     b.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    [MTMaterialRipple enableOnButton:b style:0];
+    // 波纹由 MTBandPress 负责（画在按钮外，可溢出键位），这里不再挂按钮内波纹
     MTApplyToolbarIconScale(b);
     return b;
 }
@@ -2329,7 +2334,7 @@ static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
             if ([title isEqualToString:@"复制"]) title = @"解压到";
         }
         UIButton *b = [self toolButton:sp[0] title:title action:NSSelectorFromString(sp[2])];
-        [MTMaterialRipple enableOnButton:b style:0];
+        [MTBandPress attachToButton:b];   // 底栏：从键位中心展开的大圆，超出底栏部分被裁掉
         if (zipVirtual && multi && ([sp[1] isEqualToString:@"移动"] || [sp[1] isEqualToString:@"删除"] || [sp[1] isEqualToString:@"全选"])) {
             b.enabled = NO;          // 压缩包内不可移动/删除/全选（变灰）
             b.alpha = 0.35;
@@ -3766,8 +3771,13 @@ static NSString *MTUniquePath(NSString *path) {
 }
 
 - (void)pane:(MTFilePaneView *)pane requestSearchInDirectory:(NSString *)dir {
-    [self promptText:@"搜索" initial:@"" placeholder:@"文件名关键词" onConfirm:^(NSString *text) {
-        [pane setSearchQuery:text];
+    BOOL rec = [[NSUserDefaults standardUserDefaults] objectForKey:@"mt_search_recursive"]
+                   ? [[NSUserDefaults standardUserDefaults] boolForKey:@"mt_search_recursive"] : YES;
+    [MTMaterialAlert searchInViewController:[self topVC] title:@"搜索" toggle:@"包含子目录" toggleOn:rec
+                                    handler:^(NSString *text, BOOL recursive) {
+        [[NSUserDefaults standardUserDefaults] setBool:recursive forKey:@"mt_search_recursive"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [pane setSearchQuery:text recursive:recursive];
     }];
 }
 

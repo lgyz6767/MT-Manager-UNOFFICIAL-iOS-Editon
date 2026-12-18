@@ -10,6 +10,13 @@
                    placeholder:(NSString *)placeholder
                       handler:(void (^)(NSString *text))handler;
 
+// 搜索弹窗：输入框 + 「搜索子目录」开关
++ (void)searchInViewController:(UIViewController *)vc
+                         title:(NSString *)title
+                        toggle:(NSString *)toggleTitle
+                    toggleOn:(BOOL)toggleOn
+                       handler:(void (^)(NSString *text, BOOL recursive))handler;
+
 // 单按钮提示
 + (void)showInViewController:(UIViewController *)vc
                        title:(NSString *)title

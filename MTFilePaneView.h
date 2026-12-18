@@ -60,7 +60,10 @@
 - (void)showAndroidMenu:(MTFileItem *)item;
 - (void)compressItems:(NSArray<MTFileItem *> *)items;
 - (void)setSearchQuery:(NSString *)query;
+- (void)setSearchQuery:(NSString *)query recursive:(BOOL)recursive;   // recursive=NO 只搜当前文件夹
 - (BOOL)hasActiveSearch;      // 搜索中（三点菜单搜索）
+- (NSString *)activeSearchQuery;   // 当前搜索关键词（递归搜索状态用）
+- (NSUInteger)visibleItemCount;    // 当前列表可见条目数（搜索结果数）
 - (void)exitSearch;           // 退出搜索（返回上一级/上级按钮触发）
 - (void)setSortByName:(BOOL)byName;   // YES=按名称, NO=按大小
 @property (nonatomic, readonly) BOOL sortDesc;              // 当前生效的「倒序」

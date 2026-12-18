@@ -7,6 +7,7 @@
 #import "MTTheme.h"
 #import "MTAndroidBackLink.h"
 #import "MTWebViewController.h"
+#import "MTMaterialRipple.h"
 
 static const long long kMaxEditableSize = 2 * 1024 * 1024;
 static const NSUInteger kMTWindowLines = 1200;   // 大文件窗口行数（可编辑窗口）
@@ -20,6 +21,7 @@ static const CGFloat kGutterW = 28.0;   // 截图比例 78/1080 ≈ 7.2%，375pt
 @property (nonatomic, assign) CGFloat lineHeight;
 @property (nonatomic, assign) CGFloat offsetY;
 @property (nonatomic, assign) NSInteger firstLineNumber;   // 大文件窗口模式下窗口首行的真实行号
+@property (nonatomic, assign) CGFloat gutterW;               // 行号栏宽度（按位数自适应）
 @end
 
 @implementation MTGutterView
@@ -32,13 +34,16 @@ static const CGFloat kGutterW = 28.0;   // 截图比例 78/1080 ≈ 7.2%，375pt
                             NSParagraphStyleAttributeName: ps};
     CGFloat h = self.lineHeight;
     CGFloat top = self.offsetY;
+    CGFloat right = CGRectGetWidth(self.bounds) - 5.0;
     if (self.lineTops.count == 0) {
         CGFloat top0 = top;
         NSInteger first0 = MAX(0, (NSInteger)floor(-top0 / h));
         NSInteger last0 = MIN(self.lineCount - 1, (NSInteger)ceil((CGRectGetHeight(self.bounds) - top0) / h));
         for (NSInteger i = first0; i <= last0; i++) {
             NSString *str = [NSString stringWithFormat:@"%ld", (long)(i + MAX(1, self.firstLineNumber))];
-            [str drawInRect:CGRectMake(0, top0 + i * h, self.bounds.size.width - 5, h) withAttributes:attrs];
+            CGSize sz = [str sizeWithAttributes:attrs];
+            if (sz.width <= right) [str drawAtPoint:CGPointMake(right - sz.width, top0 + i * h) withAttributes:attrs];
+            else [str drawAtPoint:CGPointMake(0, top0 + i * h) withAttributes:attrs];
         }
         return;
     }
@@ -46,7 +51,10 @@ static const CGFloat kGutterW = 28.0;   // 截图比例 78/1080 ≈ 7.2%，375pt
         CGFloat y = top + [self.lineTops[i] doubleValue];
         if (y + h < -h || y > CGRectGetHeight(self.bounds)) continue;
         NSString *str = [NSString stringWithFormat:@"%ld", (long)(i + MAX(1, self.firstLineNumber))];
-        [str drawInRect:CGRectMake(0, y, self.bounds.size.width - 5, h) withAttributes:attrs];
+        CGSize sz = [str sizeWithAttributes:attrs];
+        CGFloat x = right - sz.width;
+        if (x < 0) x = 0;      // 行号太宽就贴左画全，宁可靠边也不截断
+        [str drawAtPoint:CGPointMake(x, y) withAttributes:attrs];
     }
 }
 @end
@@ -92,6 +100,7 @@ static UIColor *MTEdColor(NSUInteger rgb) {
 @end
 
 @interface MTTextViewerController () <UITextViewDelegate, MTBackable>
+@property (nonatomic, assign) BOOL layingGutter;
 @property (nonatomic, copy) NSString *path;
 @property (nonatomic, strong) UITextView *textView;
 @property (nonatomic, strong) MTGutterView *gutterView;
@@ -184,6 +193,7 @@ static UIColor *MTEdColor(NSUInteger rgb) {
     _gutterView.numFont = font;
     _gutterView.numColor = MTEdColor(0x76787A);
     _gutterView.lineHeight = self.lineH;
+    _gutterView.gutterW = kGutterW;
     [_gutter addSubview:_gutterView];
 
     UIView *gutterSep = [[UIView alloc] initWithFrame:CGRectZero];
@@ -282,9 +292,10 @@ static UIColor *MTEdColor(NSUInteger rgb) {
 
     CGFloat contentTop = CGRectGetMaxY(_infoBar.frame);
     CGFloat contentH = MAX(CGRectGetMinY(_symBar.frame) - contentTop, 40);
-    _gutter.frame = CGRectMake(0, contentTop, kGutterW, contentH);
-    [self.view viewWithTag:820].frame = CGRectMake(kGutterW - 0.5, contentTop, 0.5, contentH);
-    _textView.frame = CGRectMake(kGutterW, contentTop, w - kGutterW, contentH);
+    CGFloat gw = _gutterView.gutterW > 0 ? _gutterView.gutterW : kGutterW;
+    _gutter.frame = CGRectMake(0, contentTop, gw, contentH);
+    [self.view viewWithTag:820].frame = CGRectMake(gw - 0.5, contentTop, 0.5, contentH);
+    _textView.frame = CGRectMake(gw, contentTop, w - gw, contentH);
     [self syncTextContainerWidth];
     [self updateGutter];
     [self updateInfo];
@@ -371,6 +382,7 @@ static UIColor *MTEdColor(NSUInteger rgb) {
         b.accessibilityLabel = syms[i];
         b.tag = 810 + i;
         [b addTarget:self action:@selector(symTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [MTBandPress attachToButton:b];   // 底栏：从键位中心展开的大圆，超出底栏部分被裁掉
         [_symBar addSubview:b];
     }
 }
@@ -429,11 +441,16 @@ static UIColor *MTEdColor(NSUInteger rgb) {
         }
         [self mtBuildLineIndex];
         [self mtSetupThumb];
+        // 窗口模式用自绘的 4pt 进度条，系统原生指示条要关掉（否则右边两条并排）
+        _textView.showsVerticalScrollIndicator = NO;
+        _textView.showsHorizontalScrollIndicator = NO;
         [self mtLoadWindowFirstLine:0 anchorLine:0];
         self.dirty = NO;
         self.readOnly = self->_textView.isEditable == NO;
         return;
     }
+    _textView.showsVerticalScrollIndicator = YES;
+    _textView.showsHorizontalScrollIndicator = YES;
     if (self.forceHex) {
         _readOnly = YES;
         _textView.editable = NO;
@@ -910,6 +927,19 @@ static BOOL MTIsIdentChar(unichar c) {
     _gutterView.frame = _gutter.bounds;
     _gutterView.lineHeight = self.lineH;
     _gutterView.offsetY = -_textView.contentOffset.y;   // tops 里已经含 textContainerInset.top
+    // 行号位数会变（2101 → 314001），栏宽跟着长，否则数字被压成两截
+    NSInteger maxNo = MAX(1, (NSInteger)MAX(1, _gutterView.firstLineNumber) + (NSInteger)total - 1);
+    NSString *widest = [NSString stringWithFormat:@"%ld", (long)maxNo];
+    CGFloat need = ceil([widest sizeWithAttributes:@{NSFontAttributeName: _gutterView.numFont ?: [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular]}].width) + 10.0;
+    need = MAX(kGutterW, MIN(need, 64.0));
+    if (fabs(need - _gutterView.gutterW) > 0.5) {
+        _gutterView.gutterW = need;
+        if (!self.layingGutter) {
+            self.layingGutter = YES;
+            [self layoutContent];
+            self.layingGutter = NO;
+        }
+    }
     [_gutterView setNeedsDisplay];
 }
 
@@ -1531,6 +1561,8 @@ static BOOL MTIsIdentChar(unichar c) {
     NSString *text = [self mtTextForVirtualStart:vStart length:(vEnd - vStart)];
 
     self.windowing = YES;
+    _textView.showsVerticalScrollIndicator = NO;
+    _textView.showsHorizontalScrollIndicator = NO;
     self.suppressShiftUntil = CACurrentMediaTime() + 0.8;
     _winFirstLine = first;
     _winOrig = [text copy];
