@@ -4,9 +4,9 @@
 #import "MTAndroidBack.h"
 #import "MTTheme.h"
 #import "MTExtSafety.h"
-#import "MTM3Controls.h"
 #import "MTExtV2.h"
 #import "MTExtensionManagerController.h"
+#import "MTM3Controls.h"
 
 // 启动自诊断日志：固定 /var/mobile/Documents/MTFile/boot.log
 // 每步追加一行，即使随后闪退，最后一行 = 执行到的最远位置（Filza 直接可读）
@@ -51,7 +51,6 @@ static void MLog(NSString *fmt, ...) {
         // 扩展崩溃守卫：上一次如果死在扩展加载/扩展页面里，这里会先禁用对应扩展，
         // 连续第二次则进入安全模式（全部禁用）。必须在加载任何扩展之前调用。
         MTExtSafetyBeginLaunch();
-        MTM3Install();   // 安卓 Material 3 控件（开关打开时自动接管原生控件外观）
         if (MTExtSafetyPendingReports().count || MTExtSafetySafeMode())
             BootLog([NSString stringWithFormat:@"扩展安全：reports=%lu safeMode=%d",
                      (unsigned long)MTExtSafetyPendingReports().count, MTExtSafetySafeMode()]);
@@ -114,6 +113,15 @@ static void MLog(NSString *fmt, ...) {
                 [(MTFileViewController *)root checkUpdateOnLaunch];
             }
         });
+        // 安卓 Material 3 控件：hook 只装一次、内部每处都自查开关，关着时完全不生效；
+        // 装一次就够整个进程用，所以重开 App 不需要再去设置里拨一遍开关
+        @try {
+            MTM3Install();
+            if (MTM3Enabled())
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    @try { MTM3RefreshAll(); } @catch (NSException *e) {}
+                });
+        } @catch (NSException *e) {}
         BootLog(@"启动 6/6: 完成");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [self showExtSafetyAlertIfNeeded];

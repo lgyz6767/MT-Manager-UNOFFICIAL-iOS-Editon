@@ -30,11 +30,16 @@ IOS_MIN="${IOS_MIN:-15.0}"
 OUTDIR="${OUTDIR:-$ROOT/packages}"
 LDI="${LDI:-}"
 if [ -z "$LDI" ]; then
-  for c in "$THEOS/toolchain/linux/iphone/bin/ldid" "$THEOS/bin/ldid" "$(command -v ldid || true)"; do
+  # 注意：$THEOS/toolchain/.../ldid 是指向 ldid-procursus 的软链，它签出来的 rootless 包
+  # 在 iOS 16 上会被 amfid 直接拒掉（表现就是双击图标秒退、连 dyld 构造器都不跑）。
+  # 这里优先用 ldid-proc，只有找不到才退回 theos 自带的那份。
+  for c in /home/user/ios-toolchain/ldid-proc "$THEOS/bin/ldid" "$(command -v ldid || true)" \
+           "$THEOS/toolchain/linux/iphone/bin/ldid"; do
     [ -n "$c" ] && [ -x "$c" ] && LDI="$c" && break
   done
 fi
 : "${LDI:?找不到 ldid，请设置 LDI=<ldid 路径>}"
+echo "==> ldid: $LDI"
 CC="${CC_IOS:-$THEOS/toolchain/linux/iphone/bin/clang}"
 
 VER=$(awk '/^Version:/{print $2}' control)

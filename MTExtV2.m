@@ -1173,7 +1173,7 @@ void MTExtRequestConsent(NSString *eid, NSString *cap, NSString *reason, void (^
     if (!eid.length || !cap.length) { if (callback) callback(NO); return; }
     if (MTExtConsentGranted(eid, cap)) { if (callback) dispatch_async(dispatch_get_main_queue(), ^{ callback(YES); }); return; }
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSString *title = [NSString stringWithFormat:@"“%@”请求%@权限", eid];
+        NSString *title = [NSString stringWithFormat:@"“%@”请求%@权限", eid, MTCapabilityTitle(cap)];
         NSString *msg = reason.length ? reason : [NSString stringWithFormat:@"这个扩展要使用%@。拒绝后相关功能不可用，直到你重新允许。", MTCapabilityTitle(cap)];
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
         [ac addAction:[UIAlertAction actionWithTitle:@"拒绝" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {

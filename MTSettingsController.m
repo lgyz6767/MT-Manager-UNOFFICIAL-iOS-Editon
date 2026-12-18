@@ -1139,7 +1139,7 @@ static void MTSLog(NSString *fmt, ...) {
 - (void)m3ControlsChanged:(UISwitch *)sw {
     [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"mt_m3_controls"];
     [[NSUserDefaults standardUserDefaults] synchronize];
-    MTM3Install();
+    @try { MTM3Install(); } @catch (NSException *e) {}
     MTM3RefreshAll();
 }
 

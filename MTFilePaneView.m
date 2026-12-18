@@ -134,6 +134,7 @@ static UIImage *MTFolderWithAppBadge(UIImage *folder, UIImage *app) {
 @property (nonatomic, copy) NSString *searchQuery;
 @property (nonatomic, copy) NSString *filterText;
 @property (nonatomic, assign) BOOL sortByName;
+@property (nonatomic, assign) BOOL sortDesc;          // 倒序（当前生效值）
 @property (nonatomic, strong) MTFileItem *parentItem;
 @property (nonatomic, strong) NSArray *androidMenuBlocks;
 @property (nonatomic, strong) MTFileItem *androidMenuItem;
@@ -1182,6 +1183,60 @@ static UIImage *MTFolderWithAppBadge(UIImage *folder, UIImage *app) {
 
 - (void)setCurrentDirectory:(NSString *)currentDirectory {
     _currentDirectory = currentDirectory;
+    [self mtLoadSortPrefs];
+}
+
+#pragma mark - 排序偏好（全局 / 仅当前文件夹）
+
+- (BOOL)sortScopeFolder {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:@"mt_sort_scope_folder"];
+}
+
+- (NSDictionary *)mtSortFolderMap {
+    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"mt_sort_folders"];
+    return [d isKindOfClass:[NSDictionary class]] ? d : @{};
+}
+
+- (void)mtLoadSortPrefs {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSInteger mode = [ud integerForKey:@"mt_sort_mode"];
+    BOOL desc = [ud boolForKey:@"mt_sort_desc"];
+    if ([self sortScopeFolder]) {
+        NSDictionary *e = [self mtSortFolderMap][self.currentDirectory ?: @""];
+        if ([e isKindOfClass:[NSDictionary class]]) {
+            mode = [e[@"mode"] integerValue];
+            desc = [e[@"desc"] boolValue];
+        }
+    }
+    _sortMode = mode;
+    _sortDesc = desc;
+}
+
+- (void)mtSaveSortPrefs {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    if ([self sortScopeFolder]) {
+        NSMutableDictionary *all = [[self mtSortFolderMap] mutableCopy] ?: [NSMutableDictionary dictionary];
+        all[self.currentDirectory ?: @""] = @{@"mode": @(_sortMode), @"desc": @(_sortDesc)};
+        [ud setObject:all forKey:@"mt_sort_folders"];
+    } else {
+        [ud setInteger:_sortMode forKey:@"mt_sort_mode"];
+        [ud setBool:_sortDesc forKey:@"mt_sort_desc"];
+    }
+}
+
+- (void)setSortScopeFolder:(BOOL)v {
+    [[NSUserDefaults standardUserDefaults] setBool:v forKey:@"mt_sort_scope_folder"];
+    // 切换作用域后，当前目录继承该作用域里已存的值
+    [self mtLoadSortPrefs];
+    [self applyFilterAndSort];
+    [self.tableView reloadData];
+}
+
+- (void)setSortDesc:(BOOL)v {
+    _sortDesc = v;
+    [self mtSaveSortPrefs];
+    [self applyFilterAndSort];
+    [self.tableView reloadData];
 }
 
 
@@ -1603,7 +1658,8 @@ static UIImage *MTActionIcon(NSString *action) {
         NSArray *it = items[i];
         NSInteger col = i % 2, row = i / 2;
         UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.frame = CGRectMake(side + col * bw, hintH + row * rowH, bw, rowH);
+        // 左右贴边（直角），上下保留 8pt 内边距，卡片里整体仍然居中
+        b.frame = CGRectMake(side + col * bw, hintH + 8 + row * rowH, bw, rowH);
         b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
         b.tag = i;
         b.tintColor = [MTTheme text];
@@ -2590,7 +2646,13 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
 }
 
 - (void)setFilterType:(NSInteger)t { _filterType = t; [self applyFilterAndSort]; [self.tableView reloadData]; [self updateEmptyState]; }
-- (void)setSortMode:(NSInteger)m { _sortMode = m; [self applyFilterAndSort]; [self.tableView reloadData]; [self updateEmptyState]; }
+- (void)setSortMode:(NSInteger)m {
+    _sortMode = m;
+    [self mtSaveSortPrefs];
+    [self applyFilterAndSort];
+    [self.tableView reloadData];
+    [self updateEmptyState];
+}
 - (void)toggleHiddenFiles {
     _hiddenFilesVisible = !_hiddenFilesVisible;
     [self applyFilterAndSort];
@@ -2636,23 +2698,26 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
             return !it.isDirectory;
         }]];
     }
+    BOOL desc = self.sortDesc;
     src = [src sortedArrayUsingComparator:^NSComparisonResult(MTFileItem *a, MTFileItem *b) {
+        // 文件夹永远在前，倒序只影响同类内部的次序
         if (a.isDirectory != b.isDirectory) return a.isDirectory ? NSOrderedAscending : NSOrderedDescending;
+        NSComparisonResult r = NSOrderedSame;
         if (self.sortMode == 0) {
-            return [a.name localizedStandardCompare:b.name];
+            r = [a.name localizedStandardCompare:b.name];
         } else if (self.sortMode == 2) {
             NSDate *da = [[NSFileManager defaultManager] attributesOfItemAtPath:a.path error:NULL][NSFileModificationDate];
             NSDate *db = [[NSFileManager defaultManager] attributesOfItemAtPath:b.path error:NULL][NSFileModificationDate];
-            if (da && db) return [db compare:da];
-            return NSOrderedSame;
+            r = (da && db) ? [db compare:da] : NSOrderedSame;
         } else if (self.sortMode == 3) {
-            NSComparisonResult r = [a.path.pathExtension localizedStandardCompare:b.path.pathExtension];
-            if (r != NSOrderedSame) return r;
-            return [a.name localizedStandardCompare:b.name];
+            r = [a.path.pathExtension localizedStandardCompare:b.path.pathExtension];
+            if (r == NSOrderedSame) r = [a.name localizedStandardCompare:b.name];
         } else {
-            if (a.size != b.size) return a.size > b.size ? NSOrderedDescending : NSOrderedAscending;
-            return [a.name localizedStandardCompare:b.name];
+            r = (a.size == b.size) ? [a.name localizedStandardCompare:b.name]
+                                   : (a.size > b.size ? NSOrderedDescending : NSOrderedAscending);
         }
+        if (desc && r != NSOrderedSame) return (r == NSOrderedAscending) ? NSOrderedDescending : NSOrderedAscending;
+        return r;
     }];
     self.parentItem = [MTFileItem new];
     self.parentItem.name = @"..";

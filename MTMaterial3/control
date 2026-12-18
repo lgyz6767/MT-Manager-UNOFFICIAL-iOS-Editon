@@ -1,0 +1,9 @@
+Package: com.lgyz.mtm3
+Name: Material3 全系统控件
+Version: 1.0.1
+Architecture: iphoneos-arm64
+Description: 把 UISwitch / UISlider / UIAlertController 换成安卓 Material 3 外观，全系统 App 生效。
+Maintainer: lgyz
+Author: lgyz
+Section: Tweaks
+Depends: mobilesubstrate

@@ -221,6 +221,15 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
     return out;
 }
 
+#pragma mark - 排序方式面板（按名称/大小/日期 + 仅当前文件夹 + 倒序）
+
+@interface MTSortPanelController : UIViewController
+@property (nonatomic, weak) MTFilePaneView *pane;
+@property (nonatomic, strong) UISwitch *scopeSwitch;
+@property (nonatomic, strong) UISwitch *descSwitch;
+@property (nonatomic, strong) NSMutableArray<UIButton *> *optionButtons;
+@end
+
 @implementation MTFileViewController
 
 - (void)viewDidLoad {
@@ -3763,20 +3772,9 @@ static NSString *MTUniquePath(NSString *path) {
 }
 
 - (void)pane:(MTFilePaneView *)pane requestSortInDirectory:(NSString *)dir {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"排序方式" message:dir preferredStyle:UIAlertControllerStyleActionSheet];
-    [ac addAction:[UIAlertAction actionWithTitle:@"按名称" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        [pane setSortByName:YES];
-    }]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"按大小" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        [pane setSortByName:NO];
-    }]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"搜索" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        [self promptText:@"搜索" initial:@"" placeholder:@"文件名关键词" onConfirm:^(NSString *text) {
-            [pane setSearchQuery:text];
-        }];
-    }]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [[self topVC] presentViewController:ac animated:YES completion:nil];
+    MTSortPanelController *panel = [MTSortPanelController new];
+    panel.pane = pane;
+    [[self topVC] presentViewController:panel animated:YES completion:nil];
 }
 
 - (void)pane:(MTFilePaneView *)pane requestShowProperties:(MTFileItem *)item {
@@ -4140,3 +4138,148 @@ static NSString *MTUniquePath(NSString *path) {
 
 @end
 
+
+
+@implementation MTSortPanelController
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        self.modalPresentationStyle = UIModalPresentationOverFullScreen;
+        self.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor clearColor];
+    UIWindow *win = self.view.window ?: UIApplication.sharedApplication.keyWindow;
+    CGFloat sw = win.bounds.size.width, sh = win.bounds.size.height;
+
+    UIView *scrim = [[UIView alloc] initWithFrame:self.view.bounds];
+    scrim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.5];
+    scrim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [scrim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(close)]];
+    [self.view addSubview:scrim];
+
+    CGFloat cw = MIN(320, sw - 48);
+    CGFloat pad = 24, rowH = 52;
+    CGFloat h = pad + 28 + 18 + 8 + rowH * 3 + 20 + 1 + rowH * 2 + 8 + 48 + 8;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, cw, h)];
+    card.center = CGPointMake(sw / 2.0, sh / 2.0);
+    card.backgroundColor = [MTTheme panel];
+    card.layer.cornerRadius = 28;
+    card.clipsToBounds = YES;
+    [self.view addSubview:card];
+
+    CGFloat y = pad;
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 28)];
+    title.text = @"排序方式";
+    title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightMedium];
+    title.textColor = [MTTheme text];
+    [card addSubview:title];
+    y += 28 + 4;
+
+    UILabel *path = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 16)];
+    path.text = self.pane.currentDirectory;
+    path.font = [UIFont systemFontOfSize:12];
+    path.textColor = [MTTheme textDim];
+    path.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [card addSubview:path];
+    y += 18 + 8;
+
+    self.optionButtons = [NSMutableArray array];
+    NSArray *names = @[@"按名称", @"按大小", @"按日期"];
+    for (NSInteger i = 0; i < 3; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        b.frame = CGRectMake(0, y, cw, rowH);
+        [b setTitle:names[i] forState:UIControlStateNormal];
+        b.tag = i;
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.contentEdgeInsets = UIEdgeInsetsMake(0, pad, 0, pad);
+        b.titleLabel.font = [UIFont systemFontOfSize:16];
+        [b setTitleColor:[MTTheme text] forState:UIControlStateNormal];
+        [b addTarget:self action:@selector(optionTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [MTMaterialRipple enableOnButton:b style:2];
+        [card addSubview:b];
+        [self.optionButtons addObject:b];
+        y += rowH;
+    }
+    y += 4;
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 1)];
+    line.backgroundColor = [[MTTheme textDim] colorWithAlphaComponent:0.25];
+    [card addSubview:line];
+    y += 1 + 8;
+
+    // 仅适用于这个文件夹
+    UILabel *scopeL = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2 - 60, rowH)];
+    scopeL.text = @"排序仅适用于这个文件夹";
+    scopeL.font = [UIFont systemFontOfSize:15];
+    scopeL.textColor = [MTTheme text];
+    scopeL.adjustsFontSizeToFitWidth = YES;
+    scopeL.minimumScaleFactor = 0.8;
+    [card addSubview:scopeL];
+    self.scopeSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(cw - pad - 51, y + (rowH - 31) / 2.0, 51, 31)];
+    self.scopeSwitch.on = [self.pane sortScopeFolder];
+    [self.scopeSwitch addTarget:self action:@selector(scopeChanged:) forControlEvents:UIControlEventValueChanged];
+    [card addSubview:self.scopeSwitch];
+    y += rowH;
+
+    // 倒序（状态跟随上面那个开关：关了看全局，开了看本文件夹）
+    UILabel *descL = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2 - 60, rowH)];
+    descL.text = @"倒序";
+    descL.font = [UIFont systemFontOfSize:15];
+    descL.textColor = [MTTheme text];
+    [card addSubview:descL];
+    self.descSwitch = [[UISwitch alloc] initWithFrame:CGRectMake(cw - pad - 51, y + (rowH - 31) / 2.0, 51, 31)];
+    self.descSwitch.on = [self.pane sortDesc];
+    [self.descSwitch addTarget:self action:@selector(descChanged:) forControlEvents:UIControlEventValueChanged];
+    [card addSubview:self.descSwitch];
+    y += rowH + 8;
+
+    UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
+    done.frame = CGRectMake(cw - pad - 96, y, 96, 48);
+    [done setTitle:@"完成" forState:UIControlStateNormal];
+    done.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    [done setTitleColor:[MTTheme accent] forState:UIControlStateNormal];
+    [done addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+    [MTMaterialRipple enableOnButton:done style:2];
+    [card addSubview:done];
+
+    // 排序模式：0=名称 1=大小 2=修改时间
+    [self refreshOptions];
+}
+
+- (void)refreshOptions {
+    NSInteger mode = self.pane.sortMode;
+    for (UIButton *b in self.optionButtons) {
+        BOOL on = (b.tag == mode);
+        [b setTitleColor:on ? [MTTheme accent] : [MTTheme text] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:16 weight:(on ? UIFontWeightMedium : UIFontWeightRegular)];
+        NSString *name = @[@"按名称", @"按大小", @"按日期"][b.tag];
+        [b setTitle:(on ? [NSString stringWithFormat:@"✓  %@", name] : [NSString stringWithFormat:@"      %@", name])
+           forState:UIControlStateNormal];
+    }
+    self.descSwitch.on = [self.pane sortDesc];
+}
+
+- (void)optionTapped:(UIButton *)b {
+    [self.pane setSortMode:b.tag];
+    [self refreshOptions];
+}
+
+- (void)scopeChanged:(UISwitch *)sw {
+    // 切换作用域后，倒序开关显示新作用域下的值（这就是「倒序状态受它影响」）
+    [self.pane setSortScopeFolder:sw.isOn];
+    [self refreshOptions];
+}
+
+- (void)descChanged:(UISwitch *)sw {
+    [self.pane setSortDesc:sw.isOn];
+}
+
+- (void)close {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+@end

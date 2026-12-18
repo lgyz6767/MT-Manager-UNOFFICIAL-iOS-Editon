@@ -63,6 +63,10 @@
 - (BOOL)hasActiveSearch;      // 搜索中（三点菜单搜索）
 - (void)exitSearch;           // 退出搜索（返回上一级/上级按钮触发）
 - (void)setSortByName:(BOOL)byName;   // YES=按名称, NO=按大小
+@property (nonatomic, readonly) BOOL sortDesc;              // 当前生效的「倒序」
+- (void)setSortDesc:(BOOL)v;                                // 写入当前作用域并刷新
+- (BOOL)sortScopeFolder;                                    // 排序是否仅作用于当前文件夹
+- (void)setSortScopeFolder:(BOOL)v;                         // 切换作用域并立即套用
 - (void)selectAll;
 - (void)invertSelection;
 - (void)selectSameType;

@@ -1,6 +1,7 @@
 #import "MTMaterialAlert.h"
 #import "MTTheme.h"
 #import "MTMaterialRipple.h"
+#import "MTM3Controls.h"
 
 @interface MTMaterialAlert ()
 @property (nonatomic, copy) NSString *alertTitle;
@@ -25,6 +26,14 @@
 + (void)showInViewController:(UIViewController *)vc
                        title:(NSString *)title
                      message:(NSString *)message {
+    // 开了「使用安卓 Material 3 控件」就统一走 M3 对话框（present hook 会换成 M3 卡片）
+    if (MTM3Enabled()) {
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:title message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+        [ac addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:nil]];
+        [vc presentViewController:ac animated:YES completion:nil];
+        return;
+    }
     MTMaterialAlert *a = [[MTMaterialAlert alloc] init];
     a.alertTitle = title;
     a.alertMessage = message;
@@ -38,6 +47,24 @@
                        initial:(NSString *)initial
                    placeholder:(NSString *)placeholder
                       handler:(void (^)(NSString *))handler {
+    if (MTM3Enabled()) {
+        __block UITextField *box = nil;
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:title message:nil
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+        [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+            tf.text = initial ?: @"";
+            tf.placeholder = placeholder ?: @"";
+            tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            tf.autocorrectionType = UITextAutocorrectionTypeNo;
+            box = tf;
+        }];
+        [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            if (handler) handler(box.text ?: @"");
+        }]];
+        [vc presentViewController:ac animated:YES completion:nil];
+        return;
+    }
     MTMaterialAlert *a = [[MTMaterialAlert alloc] init];
     a.alertTitle = title;
     a.isInput = YES;
@@ -57,6 +84,18 @@
                     confirmTitle:(NSString *)confirmTitle
                      cancelTitle:(NSString *)cancelTitle
                          handler:(void (^)(BOOL))handler {
+    if (MTM3Enabled()) {
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:title message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+        [ac addAction:[UIAlertAction actionWithTitle:cancelTitle ?: @"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) {
+            if (handler) handler(NO);
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:confirmTitle ?: @"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            if (handler) handler(YES);
+        }]];
+        [vc presentViewController:ac animated:YES completion:nil];
+        return;
+    }
     MTMaterialAlert *a = [[MTMaterialAlert alloc] init];
     a.alertTitle = title;
     a.alertMessage = message;

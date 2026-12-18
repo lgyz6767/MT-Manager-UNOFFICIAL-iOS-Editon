@@ -88,6 +88,83 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
 }
 @end
 
+#pragma mark - 调试日志（排障用，普通使用不产生内容）
+
+static void M3Log(NSString *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    NSLog(@"[MTM3] %@", msg);
+    NSString *dir = @"/var/mobile/Documents/MTFile";
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *path = [dir stringByAppendingPathComponent:@"m3.log"];
+    NSString *line = [NSString stringWithFormat:@"%@ | %@\n", [NSDate date], msg];
+    NSData *d = [line dataUsingEncoding:NSUTF8StringEncoding];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([fm fileExistsAtPath:path]) {
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
+        [fh seekToEndOfFile]; [fh writeData:d]; [fh closeFile];
+    } else {
+        [fm createFileAtPath:path contents:d attributes:nil];
+    }
+}
+
+// UIAlertAction 的 handler 是私有 ivar（名字在各系统版本里不一定是 _handler），
+// 先试 KVC，失败就把所有 block 类型的 ivar 挨个读一遍——取不到 handler 就会出现
+// 「点按钮弹窗关了但什么都没发生」，所以这里必须稳。
+static id MTM3ActionHandler(UIAlertAction *a) {
+    if (!a) return nil;
+    id h = nil;
+    @try { h = [a valueForKey:@"handler"]; } @catch (NSException *e) { M3Log(@"KVC handler 失败: %@", e.reason); h = nil; }
+    if (h) return h;
+    // KVC 不行就沿整条类链找 block 类型 ivar：UIAlertAction 的实例常常是私有子类，
+    // 只查 [a class] 会漏掉父类里的 _handler
+    for (Class c = [a class]; c && c != [NSObject class]; c = class_getSuperclass(c)) {
+        unsigned int n = 0;
+        Ivar *ivs = class_copyIvarList(c, &n);
+        for (unsigned int i = 0; ivs && i < n; i++) {
+            const char *t = ivar_getTypeEncoding(ivs[i]);
+            if (!t || t[0] != '@' || t[1] != '?') continue;
+            @try { h = object_getIvar(a, ivs[i]); } @catch (NSException *e) { h = nil; }
+            if (h) { if (ivs) free(ivs); return h; }
+        }
+        if (ivs) free(ivs);
+    }
+    return nil;
+}
+
+#pragma mark - 开关点击接管层
+
+// 某些插件（开关美化、液态玻璃等）会把原生开关画到本体外面，甚至把触摸吃掉。
+// 这里在开关正上方盖一层透明视图，点击直接改开关状态，原生控件即使被包住也点得到。
+@interface MTM3SwitchTapCover : UIView
+@property (nonatomic, weak) UISwitch *owner;
+@end
+
+@implementation MTM3SwitchTapCover
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = [UIColor clearColor];
+        self.userInteractionEnabled = YES;
+        UITapGestureRecognizer *g = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(coverTapped)];
+        [self addGestureRecognizer:g];
+    }
+    return self;
+}
+
+- (void)coverTapped {
+    M3Log(@"cover tapped");
+    UISwitch *sw = self.owner;
+    if (!sw || !sw.enabled || sw.hidden || sw.alpha < 0.05) return;
+    BOOL v = !sw.isOn;
+    [sw setOn:v animated:YES];
+    [sw sendActionsForControlEvents:UIControlEventValueChanged];
+    M3Log(@"switch tapped -> %d", (int)v);
+}
+
+@end
+
 #pragma mark - M3 弹窗（基础对话框 / 底部操作表）
 
 @interface MTM3DialogController : UIViewController
@@ -95,6 +172,10 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
 @property (nonatomic, copy) NSString *dlgMessage;
 @property (nonatomic, strong) NSArray<UIAlertAction *> *dlgActions;
 @property (nonatomic, assign) BOOL asSheet;
+@property (nonatomic, strong) NSArray<UITextField *> *dlgFields;   // 原 alert 的真实输入框（delegate/取值都还是它）
+@property (nonatomic, strong) UIAlertController *srcAlert;         // 保活：输入框 delegate 就是原 alert
+@property (nonatomic, strong) UIView *dlgCard;
+@property (nonatomic, assign) CGFloat dlgKeyboardShift;
 @end
 
 @implementation MTM3DialogController
@@ -107,6 +188,24 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
     d.dlgMessage = ac.message;
     d.dlgActions = acts;
     d.asSheet = (ac.preferredStyle == UIAlertControllerStyleActionSheet);
+    if (ac.textFields.count && ac.textFields.count <= 2) {
+        d.dlgFields = ac.textFields;
+    }
+    // 原 alert 必须一直持有：alert 释放后它的 action 上的 handler 会被清掉，
+    // 表现就是「弹窗里显示正常、点下去 handler=无」，什么都不执行
+    d.srcAlert = ac;
+    NSInteger hc = 0;
+    BOOL broken = NO;
+    for (UIAlertAction *a in acts) {
+        if (MTM3ActionHandler(a)) hc++;
+        else if (a.style != UIAlertActionStyleCancel) broken = YES;   // 非取消项没 handler → 自绘必然点不动
+    }
+    if (broken) {
+        // 兜底：handler 取不到时不要换成自绘弹窗，宁可显示系统弹窗也不能让按钮变哑巴
+        M3Log(@"放弃自绘（有动作取不到 handler）title=%@", ac.title);
+        return nil;
+    }
+    M3Log(@"dialog title=%@ actions=%lu withHandler=%ld fields=%lu", ac.title, (unsigned long)acts.count, (long)hc, (unsigned long)ac.textFields.count);
     d.modalPresentationStyle = UIModalPresentationOverFullScreen;
     d.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
     return d;
@@ -134,7 +233,14 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
 
     if (self.asSheet) {
         CGFloat rowH = 56, handleH = 22, padTop = self.dlgTitle.length ? 8 : 4;
-        CGFloat h = padTop + handleH + (self.dlgTitle.length ? 40 : 0) + rowH * self.dlgActions.count + 20;
+        CGFloat titleH = self.dlgTitle.length ? 40 : 0;
+        CGFloat content = padTop + handleH + titleH + rowH * self.dlgActions.count + 20;
+        // 动作一多（比如「已选 N 项」有十几项）不能把卡片顶出屏幕，超了就固定高度 + 内部滚动
+        CGFloat topSafe = 56;                       // 状态栏下沿
+        CGFloat maxH = sh - topSafe - 60;           // 底部留出安全区
+        CGFloat h = MIN(content, MAX(maxH, 240));
+        BOOL scrollable = content > h + 1;
+
         UIView *sheet = [[UIView alloc] initWithFrame:CGRectMake(0, sh - h, sw, h)];
         sheet.backgroundColor = surface;
         sheet.layer.cornerRadius = 28;
@@ -156,6 +262,23 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
             [sheet addSubview:t];
             y += 40;
         }
+
+        // 列表宿主：不超高就是 sheet 本身，超高就套一层滚动视图
+        UIView *listHost = sheet;
+        UIScrollView *scroll = nil;
+        CGFloat listTop = y;
+        if (scrollable) {
+            CGFloat listH = h - listTop;
+            scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, listTop, sw, listH)];
+            scroll.showsVerticalScrollIndicator = YES;
+            scroll.alwaysBounceVertical = YES;
+            scroll.contentSize = CGSizeMake(sw, rowH * self.dlgActions.count + 20);
+            scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+            [sheet addSubview:scroll];
+            listHost = scroll;
+            y = 0;
+        }
+
         for (UIAlertAction *a in self.dlgActions) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
             b.frame = CGRectMake(0, y, sw, rowH);
@@ -166,10 +289,11 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
             [b setTitleColor:(a.style == UIAlertActionStyleDestructive ? [MTTheme danger] : titleColor)
                     forState:UIControlStateNormal];
             b.tag = [self.dlgActions indexOfObject:a];
-            [b addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
+            UITapGestureRecognizer *tg = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(rowTapped:)];
+            [b addGestureRecognizer:tg];
             [MTMaterialRipple enableOnButton:b style:2];
             if (!a.isEnabled) { b.enabled = NO; b.alpha = 0.38; }
-            [sheet addSubview:b];
+            [listHost addSubview:b];
             y += rowH;
         }
         return;
@@ -198,10 +322,23 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
                                                   context:nil].size.height);
         h += msgH;
     }
-    h += 8 + 52 * self.dlgActions.count + 8;
+    // M3 规范：按钮横排一行、右对齐（不再竖排三行，卡片过高会被键盘顶到顶栏）
+    h += 8 + 52 + 12;
 
+    // 输入框：M3 filled 文本框，直接把原 alert 的真实 UITextField 摆进去，
+    // 这样调用方读 alert.textFields.firstObject.text 的写法完全不用改
+    CGFloat fieldGap = 0;
+    if (self.dlgFields.count) {
+        fieldGap = 16;
+        h += fieldGap;
+        for (NSInteger i = 0; i < (NSInteger)self.dlgFields.count; i++) {
+            h += 56 + (i ? 12 : 0);
+        }
+    }
+    h += 0;
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, cw, h)];
     card.center = CGPointMake(sw / 2.0, sh / 2.0);
+    self.dlgCard = card;
     card.backgroundColor = surface;
     card.layer.cornerRadius = 28;
     card.clipsToBounds = YES;
@@ -226,31 +363,129 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
         [card addSubview:m];
         y += msgH;
     }
-    y += 8;
-    for (UIAlertAction *a in self.dlgActions) {
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.frame = CGRectMake(0, y, cw, 52);
-        [b setTitle:a.title forState:UIControlStateNormal];
-        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
-        b.contentEdgeInsets = UIEdgeInsetsMake(0, pad, 0, pad);
-        b.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-        [b setTitleColor:(a.style == UIAlertActionStyleDestructive ? [MTTheme danger] : actionColor)
-                forState:UIControlStateNormal];
-        b.tag = [self.dlgActions indexOfObject:a];
-        [b addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [MTMaterialRipple enableOnButton:b style:2];
-        if (!a.isEnabled) { b.enabled = NO; b.alpha = 0.38; }
-        [card addSubview:b];
-        y += 52;
+    if (self.dlgFields.count) {
+        y += fieldGap;
+        for (NSInteger i = 0; i < (NSInteger)self.dlgFields.count; i++) {
+            if (i) y += 12;
+            UITextField *tf = self.dlgFields[i];
+            UIView *box = [[UIView alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 56)];
+            box.backgroundColor = [MTTheme cell];
+            box.layer.cornerRadius = 4;
+            box.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+            box.clipsToBounds = YES;
+            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, 55, cw - pad * 2, 1)];
+            line.backgroundColor = [[MTTheme textDim] colorWithAlphaComponent:0.5];
+            [box addSubview:line];
+            // 原生输入框只留文字，边框/背景全部交给 M3 容器
+            tf.borderStyle = UITextBorderStyleNone;
+            tf.backgroundColor = [UIColor clearColor];
+            tf.textColor = titleColor;
+            tf.tintColor = actionColor;
+            if (!tf.font) tf.font = [UIFont systemFontOfSize:16];
+            CGRect r = tf.frame;
+            tf.frame = CGRectMake(16, (56 - MIN(28, MAX(24, r.size.height))) / 2.0,
+                                  cw - pad * 2 - 32, MIN(28, MAX(24, r.size.height)));
+            [box addSubview:tf];
+            [card addSubview:box];
+            y += 56;
+        }
     }
+    y += 8;
+    {
+        UIFont *bf = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        CGFloat availW = cw - pad * 2;
+        CGFloat gap = 8;
+        NSMutableArray *ws = [NSMutableArray array];
+        CGFloat total = 0;
+        for (UIAlertAction *a in self.dlgActions) {
+            CGFloat tw = ceil([a.title sizeWithAttributes:@{NSFontAttributeName:bf}].width);
+            CGFloat w = MAX(64, tw + 32);
+            [ws addObject:@(w)];
+            total += w;
+        }
+        total += gap * MAX(0, (NSInteger)self.dlgActions.count - 1);
+        if (total > availW) {   // 太长就整体等比压缩，保证仍是一行
+            CGFloat k = availW / total;
+            for (NSInteger i = 0; i < (NSInteger)ws.count; i++) ws[i] = @([ws[i] floatValue] * k);
+        }
+        // 倒序从右往左摆：数组里最后一个动作在最右边（确定/删除贴右）
+        CGFloat bx = cw - pad;
+        for (NSInteger i = (NSInteger)self.dlgActions.count - 1; i >= 0; i--) {
+            UIAlertAction *a = self.dlgActions[i];
+            CGFloat w = [ws[i] floatValue];
+            bx -= w;
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+            b.frame = CGRectMake(bx, y, w, 52);
+            [b setTitle:a.title forState:UIControlStateNormal];
+            b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+            b.titleLabel.font = bf;
+            b.titleLabel.adjustsFontSizeToFitWidth = YES;
+            b.titleLabel.minimumScaleFactor = 0.8;
+            [b setTitleColor:(a.style == UIAlertActionStyleDestructive ? [MTTheme danger] : actionColor)
+                    forState:UIControlStateNormal];
+            b.tag = i;
+            UITapGestureRecognizer *tg = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(rowTapped:)];
+            [b addGestureRecognizer:tg];
+            [MTMaterialRipple enableOnButton:b style:2];
+            if (!a.isEnabled) { b.enabled = NO; b.alpha = 0.38; }
+            [card addSubview:b];
+            bx -= gap;
+        }
+    }
+
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(dlgKeyboard:)
+                                                 name:UIKeyboardWillChangeFrameNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(dlgKeyboard:)
+                                                 name:UIKeyboardWillHideNotification object:nil];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (!self.dlgFields.count) return;
+    // 原 alert 没上屏，键盘要自己拉起来；稍等一拍，确保键盘通知能被我们收到
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        @try { [self.dlgFields.firstObject becomeFirstResponder]; } @catch (NSException *e) {}
+    });
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+// 键盘挡住卡片就把整张卡片往上顶
+- (void)dlgKeyboard:(NSNotification *)n {
+    if (!self.dlgCard) return;
+    CGFloat shift = 0;
+    if (![n.name isEqualToString:UIKeyboardWillHideNotification]) {
+        CGRect kb = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        kb = [self.view convertRect:kb fromView:nil];
+        CGFloat kbTop = CGRectGetMinY(kb);
+        CGFloat cardH = self.dlgCard.bounds.size.height;
+        CGFloat cardTop = self.view.bounds.size.height / 2.0 - cardH / 2.0;   // 居中位置（未位移）
+        CGFloat cardBottom = cardTop + cardH;
+        if (kbTop < self.view.bounds.size.height - 1 && cardBottom > kbTop - 16) {
+            shift = cardBottom - (kbTop - 16);
+        }
+    }
+    [UIView animateWithDuration:0.22 animations:^{
+        self.dlgCard.transform = CGAffineTransformMakeTranslation(0, -shift);
+    }];
+}
+
+- (void)rowTapped:(UITapGestureRecognizer *)g {
+    [self actionTapped:(UIButton *)g.view];
 }
 
 - (void)actionTapped:(UIButton *)b {
     NSInteger idx = b.tag;
+    M3Log(@"rowTap idx=%ld", (long)idx);
     if (idx < 0 || idx >= (NSInteger)self.dlgActions.count) return;
     UIAlertAction *a = self.dlgActions[idx];
-    id handler = nil;
-    @try { handler = [a valueForKey:@"handler"]; } @catch (__unused NSException *e) { handler = nil; }
+    id handler = MTM3ActionHandler(a);
+    M3Log(@"tap idx=%ld title=%@ handler=%@", (long)idx, a.title, handler ? @"有" : @"无");
+    for (UITextField *tf in self.dlgFields) { if (tf.isFirstResponder) [tf resignFirstResponder]; }
     [self dismissViewControllerAnimated:YES completion:^{
         if (handler) {
             void (^blk)(UIAlertAction *) = handler;
@@ -268,46 +503,116 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
 #pragma mark - 安装 hook
 
 
+// 只交换目标类自己的方法：原方法若是从父类继承来的（例如 UIView 的 didMoveToSuperview），
+// 直接 exchange 会污染父类，导致所有 UIView 都跑到我们的回调里再 unrecognized selector 崩溃。
 static void MTM3Swizzle(Class cls, SEL orig, SEL repl) {
-    Method a = class_getInstanceMethod(cls, orig);
-    Method b = class_getInstanceMethod(cls, repl);
-    if (!a || !b) return;
-    method_exchangeImplementations(a, b);
+    Method o = class_getInstanceMethod(cls, orig);
+    Method r = class_getInstanceMethod(cls, repl);
+    if (!o || !r) return;
+    if (class_addMethod(cls, orig, method_getImplementation(r), method_getTypeEncoding(r))) {
+        class_replaceMethod(cls, repl, method_getImplementation(o), method_getTypeEncoding(o));
+    } else {
+        method_exchangeImplementations(o, r);
+    }
 }
 
 @interface UISwitch (MTM3)
 @end
 
+static char kMTM3OverlayKey;
+static char kMTM3HiddenKey;
+static char kMTM3CoverKey;
+
+// 用户装了开关美化插件（原生开关被拉宽拉长、画到本体 bounds 外面），只靠 overlay 盖不住。
+// overlay 铺好之后把原生开关的子视图/子层一起藏掉；关掉 M3 时原样恢复。
+static void MTM3HideNative(UISwitch *sw, BOOL hide) {
+    if (![sw isKindOfClass:[UISwitch class]]) return;
+    // 每次都全量扫一遍：美化插件会在布局之后才把自己画的子视图塞进来，
+    // 只藏一次会被它后加的东西漏掉（表现为开关旁边露出一块白色）
+    objc_setAssociatedObject(sw, &kMTM3HiddenKey, @(hide), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    for (UIView *v in sw.subviews) if (v.hidden != hide) v.hidden = hide;
+    for (CALayer *l in sw.layer.sublayers) if (l.hidden != hide) l.hidden = hide;
+}
+
 @implementation UISwitch (MTM3)
+
+// 关键：overlay 不能在本视图的 layoutSubviews 里 addSubview（会触发再次布局 → 递归，
+// 之前的现象就是递归后 overlay 一直没上屏、原生子视图已被藏起来，开关变成"空气"）。
+// 现在 overlay 作为兄弟视图插在开关上方，原生外观完全不动，overlay 万一没画出来也还能点。
+- (void)mtm3_syncOverlay {
+    MTM3SwitchView *ov = objc_getAssociatedObject(self, &kMTM3OverlayKey);
+    if (!MTM3Enabled()) {
+        [ov removeFromSuperview];
+        objc_setAssociatedObject(self, &kMTM3OverlayKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        MTM3HideNative(self, NO);
+        [objc_getAssociatedObject(self, &kMTM3CoverKey) removeFromSuperview];
+        objc_setAssociatedObject(self, &kMTM3CoverKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!self.superview || self.hidden || self.alpha < 0.05 ||
+        self.bounds.size.width < 2 || self.bounds.size.height < 2) {
+        ov.hidden = YES;
+        MTM3HideNative(self, NO);
+        return;
+    }
+    if (!ov) {
+        ov = [[MTM3SwitchView alloc] initWithFrame:self.frame];
+        objc_setAssociatedObject(self, &kMTM3OverlayKey, ov, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self.superview insertSubview:ov aboveSubview:self];
+    }
+    ov.hidden = NO;
+    if (!CGRectEqualToRect(ov.frame, self.frame)) ov.frame = self.frame;   // 同一 superview 坐标系
+    ov.on = self.isOn;
+    ov.dimmed = !self.enabled;
+    MTM3HideNative(self, YES);
+
+    MTM3SwitchTapCover *cover = objc_getAssociatedObject(self, &kMTM3CoverKey);
+    if (!cover) {
+        cover = [[MTM3SwitchTapCover alloc] initWithFrame:self.frame];
+        cover.owner = self;
+        objc_setAssociatedObject(self, &kMTM3CoverKey, cover, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self.superview insertSubview:cover aboveSubview:self];
+    }
+    cover.hidden = NO;
+    cover.alpha = self.enabled ? 1.0 : 0.0;
+    if (!CGRectEqualToRect(cover.frame, self.frame)) cover.frame = self.frame;
+    if ([self.superview.subviews lastObject] != cover) [self.superview bringSubviewToFront:cover];   // 压过美化插件的图层
+}
 
 - (void)mtm3_layoutSubviews {
     [self mtm3_layoutSubviews];   // 原实现
-    if (!MTM3Enabled()) {
-        UIView *ov = [self viewWithTag:kMTM3OverlayTag];
-        if (ov) {
-            [ov removeFromSuperview];
-            for (UIView *v in self.subviews) v.hidden = NO;
-        }
-        return;
+    static NSInteger busy = 0;
+    if (busy) return;             // 重入直接返回，原实现已经跑过了
+    busy++;
+    [self mtm3_syncOverlay];
+    busy--;
+}
+
+- (void)mtm3_sendActionsForControlEvents:(UIControlEvents)events {
+    [self mtm3_sendActionsForControlEvents:events];   // 原实现
+    if (events & UIControlEventValueChanged) {
+        M3Log(@"switch valueChanged isOn=%d", (int)self.isOn);
+        [self mtm3_syncOverlay];
     }
-    for (UIView *v in self.subviews) {
-        if (v.tag != kMTM3OverlayTag) v.hidden = YES;
-    }
-    MTM3SwitchView *ov = (MTM3SwitchView *)[self viewWithTag:kMTM3OverlayTag];
-    if (!ov) {
-        ov = [[MTM3SwitchView alloc] initWithFrame:self.bounds];
-        ov.tag = kMTM3OverlayTag;
-        [self addSubview:ov];
-    }
-    ov.frame = self.bounds;
-    ov.on = self.isOn;
-    ov.dimmed = !self.enabled;
 }
 
 - (void)mtm3_setOn:(BOOL)on animated:(BOOL)animated {
     [self mtm3_setOn:on animated:animated];
-    [self setNeedsLayout];
-    dispatch_async(dispatch_get_main_queue(), ^{ [self setNeedsLayout]; });
+    [self mtm3_syncOverlay];
+}
+
+- (void)mtm3_didMoveToSuperview {
+    [self mtm3_didMoveToSuperview];
+    // 移出层级时把 overlay 一起收掉，避免残影
+    if (!self.superview) {
+        MTM3SwitchView *ov = objc_getAssociatedObject(self, &kMTM3OverlayKey);
+        [ov removeFromSuperview];
+        objc_setAssociatedObject(self, &kMTM3OverlayKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [objc_getAssociatedObject(self, &kMTM3CoverKey) removeFromSuperview];
+        objc_setAssociatedObject(self, &kMTM3CoverKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    [self mtm3_syncOverlay];
 }
 
 @end
@@ -352,9 +657,12 @@ static void MTM3Swizzle(Class cls, SEL orig, SEL repl) {
 - (void)mtm3_presentViewController:(UIViewController *)vc animated:(BOOL)animated completion:(void (^)(void))completion {
     if (MTM3Enabled() && [vc isKindOfClass:[UIAlertController class]]) {
         UIAlertController *ac = (UIAlertController *)vc;
-        // 带输入框的（重命名 / 路径 / 搜索）保留系统键盘弹窗，自绘版没有输入通道
-        if (ac.textFields.count == 0) {
-            MTM3DialogController *dlg = [MTM3DialogController dialogWithAlert:ac];
+        // 带输入框的（重命名 / 路径 / 搜索…）也走 M3：把真实 UITextField 搬进自绘卡片，键盘照常
+        if (ac.textFields.count <= 2) {
+            // 自绘弹窗出任何问题都退回系统弹窗，绝不让弹窗本身把 App 拖崩
+            MTM3DialogController *dlg = nil;
+            @try { dlg = [MTM3DialogController dialogWithAlert:ac]; }
+            @catch (NSException *e) { dlg = nil; }
             if (dlg) {
                 [self mtm3_presentViewController:dlg animated:animated completion:completion];
                 return;
@@ -371,6 +679,8 @@ void MTM3Install(void) {
     dispatch_once(&once, ^{
         MTM3Swizzle([UISwitch class], @selector(layoutSubviews), @selector(mtm3_layoutSubviews));
         MTM3Swizzle([UISwitch class], @selector(setOn:animated:), @selector(mtm3_setOn:animated:));
+        MTM3Swizzle([UISwitch class], @selector(didMoveToSuperview), @selector(mtm3_didMoveToSuperview));
+        MTM3Swizzle([UISwitch class], @selector(sendActionsForControlEvents:), @selector(mtm3_sendActionsForControlEvents:));
         MTM3Swizzle([UISlider class], @selector(layoutSubviews), @selector(mtm3_layoutSubviews));
         MTM3Swizzle([UIViewController class], @selector(presentViewController:animated:completion:),
                     @selector(mtm3_presentViewController:animated:completion:));
@@ -378,10 +688,9 @@ void MTM3Install(void) {
 }
 
 static void MTM3Walk(UIView *v) {
-    if ([v isKindOfClass:[UISwitch class]] || [v isKindOfClass:[UISlider class]]) {
-        [v setNeedsLayout];
-    }
-    for (UIView *s in v.subviews) MTM3Walk(s);
+    if ([v isKindOfClass:[UISwitch class]]) [(UISwitch *)v mtm3_syncOverlay];
+    else if ([v isKindOfClass:[UISlider class]]) [(UISlider *)v mtm3_applyLook];
+    for (UIView *s in [v.subviews copy]) MTM3Walk(s);   // 插入/移除 overlay 时不能边枚举边改
 }
 
 void MTM3RefreshAll(void) {
