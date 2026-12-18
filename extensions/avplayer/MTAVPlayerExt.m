@@ -1,9 +1,13 @@
-//  AV 播放器扩展（MTFile Extension Framework v2.1）
-//  用 AVFoundation 播放视频/音频；AVI/MKV/RMVB 等封装 AVFoundation 解不了的，
-//  若设备上有 ffmpeg（/var/jb/usr/bin/ffmpeg 或 /usr/bin/ffmpeg），先无损转封装成 mp4 再播。
+//  AV 播放器扩展（MTFile Extension Framework v2.1）  v1.1.0
+//  内置 FFmpeg（包内 bin/ffmpeg，iOS arm64），不依赖设备上另外装 ffmpeg：
+//    · AVFoundation 能吃下的封装直接播；
+//    · MKV / AVI / RMVB / WMV / FLV / TS / OGV / ASF / MXF / WTV / VOB / DV …
+//      先用内置 ffmpeg「只换封装」转成 mp4（几秒），不行再硬件编码 H.264；
+//    · APE / WV / TTA / MPC / DSF / RA / AMR … 等冷门音频先转 AAC 再播。
+//  「打开方式…」里提供：AV 播放器、格式转换。
 //
-//  依赖宿主 API 只用 dlsym 拿（扩展编译时 -undefined dynamic_lookup）：
-//    MTExtProcessSpawn / MTExtProcessKill
+//  宿主 API 用 dlsym 拿（扩展编译时 -undefined dynamic_lookup）：
+//    MTExtProcessSpawn / MTExtProcessKill / MTExtProcessAvailable / MTExtProcessUnavailableReason
 
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
@@ -11,8 +15,9 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import <math.h>
+#import <sys/stat.h>
 
-#pragma mark - 宿主协议（和 MTExtV2.h 保持一致，扩展里自带一份声明）
+#pragma mark - 宿主协议
 
 @protocol MTExtAVExtension <NSObject>
 - (UIViewController *)mt_makePageForItem:(NSString *)itemID context:(NSDictionary *)ctx;
@@ -27,8 +32,12 @@ typedef void (^MTExtExitBlock)(int status);
 static pid_t (*MTExtProcessSpawn)(NSString *, NSArray *, NSDictionary *, NSString *,
                                   MTExtOutBlock, MTExtExitBlock);
 static void (*MTExtProcessKill)(pid_t);
+static BOOL (*MTExtProcessAvailable)(void);
+static NSString *(*MTExtProcessUnavailableReason)(void);
 
-#pragma mark - 主题色（宿主有 MTTheme 就用，没有就用内置暗色）
+static UIViewController *MTTopVC(void);
+
+#pragma mark - 主题色 / 小工具
 
 static UIColor *MTColor(NSString *sel, UIColor *fb) {
     Class c = NSClassFromString(@"MTTheme");
@@ -46,38 +55,159 @@ static NSString *MTFmtTime(double sec) {
     return [NSString stringWithFormat:@"%02ld:%02ld", (long)(t / 60), (long)(t % 60)];
 }
 
+static NSString *MTFmtSize(long long bytes) {
+    if (bytes < 1024) return [NSString stringWithFormat:@"%lld B", bytes];
+    if (bytes < 1024 * 1024) return [NSString stringWithFormat:@"%.1f KB", bytes / 1024.0];
+    if (bytes < 1024LL * 1024 * 1024) return [NSString stringWithFormat:@"%.1f MB", bytes / 1048576.0];
+    return [NSString stringWithFormat:@"%.2f GB", bytes / 1073741824.0];
+}
+
 static BOOL MTIsAudioOnly(NSString *path) {
     static NSSet *s = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        s = [NSSet setWithArray:@[@"mp3", @"m4a", @"aac", @"flac", @"wav", @"aiff", @"caf", @"opus", @"ogg"]];
+        s = [NSSet setWithArray:@[@"mp3", @"m4a", @"m4b", @"aac", @"flac", @"wav", @"aiff", @"aif",
+                                  @"aifc", @"caf", @"opus", @"ogg", @"oga", @"wma", @"ape", @"wv",
+                                  @"tta", @"mpc", @"dsf", @"dff", @"ra", @"amr", @"au", @"snd",
+                                  @"ac3", @"eac3", @"dts", @"mka", @"tak", @"spx"]];
     });
     return [s containsObject:path.pathExtension.lowercaseString];
 }
 
-// AVFoundation 原生能吃下的封装
+// AVFoundation 原生能吃下的封装（其余走 ffmpeg）
 static BOOL MTIsNativeContainer(NSString *path) {
     static NSSet *s = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        s = [NSSet setWithArray:@[@"mp4", @"mov", @"m4v", @"3gp", @"mp3", @"m4a", @"aac",
-                                  @"flac", @"wav", @"aiff", @"caf", @"opus", @"ts", @"m2ts"]];
+        s = [NSSet setWithArray:@[@"mp4", @"mov", @"m4v", @"3gp", @"3g2", @"mp3", @"m4a", @"m4b",
+                                  @"aac", @"flac", @"wav", @"aiff", @"aif", @"aifc", @"caf",
+                                  @"opus", @"ts", @"m2ts"]];
     });
     return [s containsObject:path.pathExtension.lowercaseString];
 }
 
-static NSString *MTFindFFmpeg(void) {
+// 交给 ffmpeg 处理的扩展名（播放器 / 转换器共用）
+static NSSet *MTHandledExts(void) {
+    static NSSet *s = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        s = [NSSet setWithArray:@[@"mp4",@"mov",@"m4v",@"mkv",@"mka",@"webm",@"avi",@"divx",@"xvid",
+                                  @"ts",@"m2ts",@"mts",@"m2t",@"tp",@"trp",@"flv",@"f4v",@"wmv",@"asf",
+                                  @"rm",@"rmvb",@"3gp",@"3g2",@"mpg",@"mpeg",@"mpe",@"m1v",@"m2v",@"vob",
+                                  @"mp3",@"m4a",@"m4b",@"aac",@"flac",@"wav",@"aiff",@"aif",@"aifc",@"caf",
+                                  @"ape",@"wv",@"tta",@"mpc",@"dsf",@"dff",@"ra",@"amr",@"au",@"snd",
+                                  @"ac3",@"eac3",@"dts",@"opus",@"ogg",@"oga",@"ogv",@"ogm",@"spx",
+                                  @"wma",@"tak",@"mxf",@"wtv",@"nut",@"dv",@"ivf",@"swf",@"thp",@"vivo",
+                                  @"mmf",@"oma",@"smjpeg",@"filmstrip",@"y4m",@"h264",@"h265",@"hevc",
+                                  @"av1",@"vp8",@"vp9",@"gif",@"apng",@"png",@"jpg",@"jpeg",@"bmp",
+                                  @"tiff",@"tif",@"webp",@"yuv"]];
+    });
+    return s;
+}
+
+#pragma mark - 内置 ffmpeg
+
+// 扩展自己的目录（dylib 所在目录）
+static NSString *MTSelfDir(void) {
+    static NSString *dir = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Dl_info info;
+        if (dladdr((void *)&MTSelfDir, &info) && info.dli_fname) {
+            dir = [@(info.dli_fname) stringByDeletingLastPathComponent];
+        }
+    });
+    return dir;
+}
+
+static NSString *MTFindSystemFFmpeg(void) {
     NSArray *cands = @[@"/var/jb/usr/bin/ffmpeg", @"/usr/bin/ffmpeg", @"/var/jb/usr/local/bin/ffmpeg",
                        @"/opt/procursus/bin/ffmpeg", @"/usr/local/bin/ffmpeg"];
     for (NSString *p in cands) if ([[NSFileManager defaultManager] isExecutableFileAtPath:p]) return p;
     return nil;
 }
 
-#pragma mark - 播放器界面
+// 把包里的 bin/ffmpeg 释放到可执行目录；找不到内置的就退回系统 ffmpeg
+static NSString *MTFFPath(void) {
+    static NSString *cached = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSString *bundled = MTSelfDir() ? [MTSelfDir() stringByAppendingPathComponent:@"bin/ffmpeg"] : nil;
+        NSDictionary *ba = bundled ? [fm attributesOfItemAtPath:bundled error:NULL] : nil;
+        if (ba) {
+            long long bsize = [ba[NSFileSize] longLongValue];
+            NSArray *dirs = @[@"/var/mobile/Library/MTFileExtTools",
+                              [NSTemporaryDirectory() stringByAppendingPathComponent:@"mtexttools"]];
+            for (NSString *dir in dirs) {
+                [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+                NSString *dst = [dir stringByAppendingPathComponent:@"ffmpeg"];
+                NSDictionary *da = [fm attributesOfItemAtPath:dst error:NULL];
+                if (!da || [da[NSFileSize] longLongValue] != bsize) {
+                    [fm removeItemAtPath:dst error:NULL];
+                    if (![fm copyItemAtPath:bundled toPath:dst error:NULL]) continue;
+                }
+                [fm setAttributes:@{NSFilePosixPermissions: @(0755)} ofItemAtPath:dst error:NULL];
+                if ([fm isExecutableFileAtPath:dst]) { cached = dst; break; }
+            }
+            if (!cached && [fm isExecutableFileAtPath:bundled]) {
+                [fm setAttributes:@{NSFilePosixPermissions: @(0755)} ofItemAtPath:bundled error:NULL];
+                cached = bundled;
+            }
+        }
+        if (!cached) cached = MTFindSystemFFmpeg();
+    });
+    return cached;
+}
+
+static NSString *MTFFVersion(void) {
+    return @"ffmpeg 6.1.1（内置）";
+}
+
+#pragma mark - ffmpeg 运行封装
+
+static void MTFFRun(NSString *exe, NSArray *args, NSString *cwd,
+                    MTExtOutBlock onOut, MTExtExitBlock onExit, pid_t *outPid) {
+    if (!MTExtProcessSpawn) {
+        if (onExit) onExit(-3);
+        return;
+    }
+    pid_t pid = MTExtProcessSpawn(exe, args, nil, cwd ?: @"/var/mobile", onOut, onExit);
+    if (outPid) *outPid = pid;
+}
+
+// 探测时长（ffmpeg -i 的 stderr 里有 "Duration: 00:01:23.45"）
+static void MTFFProbeDuration(NSString *exe, NSString *path, void (^done)(double dur)) {
+    __block NSMutableString *buf = [NSMutableString string];
+    __block BOOL fired = NO;
+    void (^finish)(void) = ^{
+        if (fired) return; fired = YES;
+        double dur = 0;
+        NSRange r = [buf rangeOfString:@"Duration: "];
+        if (r.location != NSNotFound) {
+            NSString *rest = [buf substringFromIndex:r.location + 10];
+            if (rest.length >= 11) {
+                NSString *t = [rest substringToIndex:11];   // HH:MM:SS.ss
+                NSArray *p = [t componentsSeparatedByString:@":"];
+                if (p.count == 3)
+                    dur = [p[0] doubleValue] * 3600 + [p[1] doubleValue] * 60 + [p[2] doubleValue];
+            }
+        }
+        if (done) done(dur);
+    };
+    MTFFRun(exe, @[@"-hide_banner", @"-i", path], @"/var/mobile",
+            ^(NSString *chunk, BOOL isStderr) {
+                if (buf.length < 20000) [buf appendString:chunk ?: @""];
+            },
+            ^(int status) { dispatch_async(dispatch_get_main_queue(), finish); }, NULL);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), finish);
+}
+
+#pragma mark - 播放器
 
 @interface MTAVPlayerViewController : UIViewController
-@property (nonatomic, copy) NSString *path;                 // 原始文件（用于标题）
-@property (nonatomic, copy) NSString *playPath;              // 实际播放的文件（可能是转码结果）
+@property (nonatomic, copy) NSString *path;
+@property (nonatomic, copy) NSString *playPath;
 @property (nonatomic, strong) AVPlayer *player;
 @property (nonatomic, strong) AVPlayerLayer *playerLayer;
 @property (nonatomic, strong) id timeObserver;
@@ -95,13 +225,16 @@ static NSString *MTFindFFmpeg(void) {
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UILabel *hintLabel;
 @property (nonatomic, strong) NSTimer *hideTimer;
+@property (nonatomic, strong) NSTimer *transcodeTimer;
 @property (nonatomic, assign) BOOL dragging;
 @property (nonatomic, assign) BOOL controlsVisible;
 @property (nonatomic, assign) BOOL seeking;
 @property (nonatomic, copy) void (^onClose)(void);
 @property (nonatomic, assign) pid_t transcodePid;
 @property (nonatomic, assign) BOOL transcoding;
-@property (nonatomic, assign) float playbackRate;   // 记住倍速，切文件后沿用
+@property (nonatomic, assign) NSTimeInterval transcodeStart;
+@property (nonatomic, assign) double transcodeDuration;
+@property (nonatomic, assign) float playbackRate;
 @end
 
 @implementation MTAVPlayerViewController
@@ -124,7 +257,6 @@ static NSString *MTFindFFmpeg(void) {
     _playerLayer.backgroundColor = [UIColor blackColor].CGColor;
     [self.view.layer addSublayer:_playerLayer];
 
-    // 点按显隐控制条 + 双击切换播放/暂停
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(singleTap)];
     UITapGestureRecognizer *dbl = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(togglePlay)];
     dbl.numberOfTapsRequired = 2;
@@ -158,13 +290,14 @@ static NSString *MTFindFFmpeg(void) {
     if (_transcodePid > 0 && MTExtProcessKill) MTExtProcessKill(_transcodePid);
 }
 
-#pragma mark 准备工作
+#pragma mark 准备
 
 - (void)startPlayback {
-    if (!MTIsNativeContainer(self.playPath) && ![self tryTranscodeIfNeeded]) {
-        return;   // 转码中或已显示错误
+    if (MTIsNativeContainer(self.playPath)) {
+        [self loadPlayerWithPath:self.playPath];
+        return;
     }
-    [self loadPlayerWithPath:self.playPath];
+    [self beginTranscode];
 }
 
 - (void)loadPlayerWithPath:(NSString *)p {
@@ -189,7 +322,7 @@ static NSString *MTFindFFmpeg(void) {
 
 - (void)updateTitle {
     NSString *name = self.path.lastPathComponent ?: @"";
-    if (self.transcoding) name = [name stringByAppendingString:@"（转码中…）"];
+    if (self.transcoding) name = [name stringByAppendingString:@"（处理中…）"];
     else if (![self.playPath isEqualToString:self.path]) name = [name stringByAppendingString:@"（已转码）"];
     self.titleLabel.text = name;
 }
@@ -446,7 +579,7 @@ static NSString *MTFindFFmpeg(void) {
     } else {
         self.durationLabel.text = @"--:--";
     }
-    if (self.player.rate <= 0 && !self.seeking) {
+    if (self.player.rate <= 0) {
         [_playBtn setImage:[UIImage systemImageNamed:@"play.fill"] forState:UIControlStateNormal];
     } else {
         [_playBtn setImage:[UIImage systemImageNamed:@"pause.fill"] forState:UIControlStateNormal];
@@ -464,9 +597,21 @@ static NSString *MTFindFFmpeg(void) {
     if ([kp isEqualToString:@"status"] && [obj isKindOfClass:[AVPlayerItem class]]) {
         AVPlayerItem *it = (AVPlayerItem *)obj;
         if (it.status == AVPlayerItemStatusFailed) {
-            NSError *err = it.error;
-            NSString *msg = err.localizedDescription ?: @"未知错误";
-            [self showError:[NSString stringWithFormat:@"AVFoundation 无法解码这个文件\n%@", msg]];
+            // AVFoundation 打不开 → 有内置 ffmpeg 就自动转码兜底
+            if (!self.transcoding && [self.playPath isEqualToString:self.path] && MTFFPath()) {
+                AVPlayerItem *bad = it;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self stopTimeObserver];
+                    @try { [bad removeObserver:self forKeyPath:@"status"]; } @catch (__unused NSException *e) {}
+                    [self.player pause];
+                    self.playerLayer.player = nil;
+                    self.player = nil;
+                    [self beginTranscode];
+                });
+                return;
+            }
+            NSString *msg = it.error.localizedDescription ?: @"未知错误";
+            [self showError:[NSString stringWithFormat:@"这个文件解不开\n%@", msg]];
         } else if (it.status == AVPlayerItemStatusReadyToPlay) {
             [_spinner stopAnimating];
             self.hintLabel.hidden = YES;
@@ -484,91 +629,111 @@ static NSString *MTFindFFmpeg(void) {
     });
 }
 
-#pragma mark ffmpeg 转码兜底（AVI / RMVB / WMV / FLV / 大多数 MKV）
+#pragma mark 内置 ffmpeg 转码（三级兜底）
 
-- (BOOL)tryTranscodeIfNeeded {
-    if (MTIsNativeContainer(self.playPath)) return YES;
-    NSString *ff = MTFindFFmpeg();
-    if (!ff) {
-        [self showError:[NSString stringWithFormat:
-            @"%@ 不是 AVFoundation 支持的封装。\n\n要播这种格式请在设备上装 ffmpeg（/var/jb/usr/bin/ffmpeg），扩展会自动先转成 mp4 再播。",
-            self.playPath.pathExtension.uppercaseString]];
-        return NO;
-    }
+- (void)beginTranscode {
     self.transcoding = YES;
     [self.spinner startAnimating];
     self.hintLabel.hidden = NO;
-    self.hintLabel.text = @"正在转码（首次会慢一些）…";
     [self updateTitle];
 
-    NSString *out = [NSTemporaryDirectory() stringByAppendingPathComponent:
-                     [NSString stringWithFormat:@"mt_av_%u.mp4", arc4random()]];
+    NSString *ff = MTFFPath();
+    if (!ff) {
+        self.transcoding = NO;
+        [self showError:@"包里没有找到内置 ffmpeg，设备上也没有系统 ffmpeg。"];
+        return;
+    }
+    if (!MTExtProcessAvailable || !MTExtProcessAvailable()) {
+        self.transcoding = NO;
+        NSString *why = MTExtProcessUnavailableReason ? MTExtProcessUnavailableReason() : @"";
+        [self showError:[NSString stringWithFormat:@"转码要用宿主的子进程接口，当前环境不支持。\n%@", why ?: @""]];
+        return;
+    }
+
+    self.transcodeStart = [NSDate timeIntervalSinceReferenceDate];
+    self.hintLabel.text = @"正在分析文件…";
     __weak typeof(self) ws = self;
-
-    void (^run)(NSArray *) = ^(NSArray *args) {
-        if (!MTExtProcessSpawn) {
-            [ws showError:@"宿主未提供进程接口（沙盒版不支持转码）"];
-            return;
-        }
-        __block NSMutableString *errBuf = [NSMutableString string];
-        ws.transcodePid = MTExtProcessSpawn(ff, args, nil, NSTemporaryDirectory(),
-            ^(NSString *chunk, BOOL isStderr) {
-                if (!isStderr) return;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (errBuf.length < 4000) [errBuf appendString:chunk];
-                });
-            },
-            ^(int status) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    NSFileManager *fm = [NSFileManager defaultManager];
-                    NSDictionary *a = [fm attributesOfItemAtPath:out error:NULL];
-                    if ([a[NSFileSize] longLongValue] > 1024) {
-                        ws.transcoding = NO;
-                        [ws.spinner stopAnimating];
-                        ws.hintLabel.hidden = YES;
-                        ws.playPath = out;
-                        [ws updateTitle];
-                        [ws loadPlayerWithPath:out];
-                        return;
-                    }
-                    // 无损转封装失败 → 再试一次重编码
-                    if ([args containsObject:@"-c"]) [ws retryReencodeTo:out ffmpeg:ff];
-                    else [ws showError:[NSString stringWithFormat:@"转码失败（ffmpeg 退出码 %d）", status]];
-                });
-            });
-    };
-
-    // 第一轮：只换封装，不动编码（几秒到几十秒）
-    run(@[@"-y", @"-hide_banner", @"-loglevel", @"error",
-          @"-i", self.playPath, @"-c", @"copy",
-          @"-movflags", @"+faststart", out]);
-    return NO;   // 异步，先不加载
+    MTFFProbeDuration(ff, self.path, ^(double dur) {
+        ws.transcodeDuration = dur;
+        [ws transcodeStep:0 ff:ff];
+    });
+    self.transcodeTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+        if (!ws.transcoding) return;
+        NSTimeInterval el = [NSDate timeIntervalSinceReferenceDate] - ws.transcodeStart;
+        ws.hintLabel.text = [NSString stringWithFormat:@"正在用内置 FFmpeg 转码…\n已用时 %@", MTFmtTime(el)];
+    }];
 }
 
-- (void)retryReencodeTo:(NSString *)out ffmpeg:(NSString *)ff {
-    self.hintLabel.text = @"换封装失败，正在重编码（较慢）…";
-    [self.spinner startAnimating];
+- (void)transcodeStep:(NSInteger)step ff:(NSString *)ff {
+    NSString *out = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                     [NSString stringWithFormat:@"mt_av_%u.mp4", arc4random()]];
+    BOOL audio = MTIsAudioOnly(self.path);
+    NSMutableArray *args = [NSMutableArray arrayWithArray:@[@"-y", @"-hide_banner", @"-nostdin", @"-loglevel", @"error", @"-i", self.path]];
+
+    if (step == 0) {
+        // 1) 只换封装（几秒，不损画质）
+        if (audio) {
+            [args addObjectsFromArray:@[@"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out]];
+        } else {
+            [args addObjectsFromArray:@[@"-c", @"copy", @"-movflags", @"+faststart",
+                                        @"-max_muxing_queue_size", @"2048", out]];
+        }
+    } else if (step == 1) {
+        // 2) 硬件 H.264 / AAC
+        if (audio) {
+            [args addObjectsFromArray:@[@"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out]];
+        } else {
+            [args addObjectsFromArray:@[@"-c:v", @"h264_videotoolbox", @"-b:v", @"6M",
+                                        @"-c:a", @"aac", @"-b:a", @"192k",
+                                        @"-movflags", @"+faststart", out]];
+        }
+    } else {
+        // 3) 软件 MPEG-4 兜底（videotoolbox 某些老封装会失败）
+        if (audio) {
+            [args addObjectsFromArray:@[@"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out]];
+        } else {
+            [args addObjectsFromArray:@[@"-c:v", @"mpeg4", @"-q:v", @"3",
+                                        @"-c:a", @"aac", @"-b:a", @"192k",
+                                        @"-movflags", @"+faststart", out]];
+        }
+    }
+
+    NSString *tip = (step == 0) ? @"正在换封装（快）…" : (step == 1 ? @"正在硬件编码…" : @"正在软件编码（较慢）…");
+    self.hintLabel.text = [NSString stringWithFormat:@"%@\n%@", tip, self.path.lastPathComponent ?: @""];
     __weak typeof(self) ws = self;
-    NSArray *args = @[@"-y", @"-hide_banner", @"-loglevel", @"error",
-                      @"-i", self.playPath,
-                      @"-c:v", @"libx264", @"-preset", @"veryfast", @"-crf", @"24",
-                      @"-c:a", @"aac", @"-b:a", @"128k", @"-movflags", @"+faststart", out];
-    if (!MTExtProcessSpawn) return;
-    ws.transcodePid = MTExtProcessSpawn(ff, args, nil, NSTemporaryDirectory(), nil, ^(int status) {
+    [args addObjectsFromArray:@[@"-progress", @"pipe:1", @"-nostats"]];
+
+    MTFFRun(ff, args, NSTemporaryDirectory(), ^(NSString *chunk, BOOL isStderr) {}, ^(int status) {
         dispatch_async(dispatch_get_main_queue(), ^{
             NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:out error:NULL];
-            if ([a[NSFileSize] longLongValue] > 1024) {
-                ws.transcoding = NO;
-                [ws.spinner stopAnimating];
-                ws.hintLabel.hidden = YES;
-                ws.playPath = out;
-                [ws updateTitle];
-                [ws loadPlayerWithPath:out];
-            } else {
-                [ws showError:[NSString stringWithFormat:@"转码失败（ffmpeg 退出码 %d）", status]];
+            long long size = [a[NSFileSize] longLongValue];
+            if (size > 1024) {
+                [ws finishTranscodeWithPath:out];
+                return;
             }
+            [[NSFileManager defaultManager] removeItemAtPath:out error:NULL];
+            if (step < 2) [ws transcodeStep:step + 1 ff:ff];
+            else [ws failTranscode:status];
         });
-    });
+    }, &_transcodePid);
+}
+
+- (void)finishTranscodeWithPath:(NSString *)p {
+    self.transcoding = NO;
+    [_transcodeTimer invalidate];
+    _transcodeTimer = nil;
+    [_spinner stopAnimating];
+    self.hintLabel.hidden = YES;
+    self.playPath = p;
+    [self updateTitle];
+    [self loadPlayerWithPath:p];
+}
+
+- (void)failTranscode:(int)status {
+    self.transcoding = NO;
+    [_transcodeTimer invalidate];
+    _transcodeTimer = nil;
+    [self showError:[NSString stringWithFormat:@"转码失败（ffmpeg 退出码 %d）\n这个文件可能已损坏，或用了内置解码器也不支持的编码。", status]];
 }
 
 #pragma mark 收尾
@@ -582,6 +747,8 @@ static NSString *MTFindFFmpeg(void) {
     [self stopTimeObserver];
     [_hideTimer invalidate];
     _hideTimer = nil;
+    [_transcodeTimer invalidate];
+    _transcodeTimer = nil;
     @try {
         if (_player.currentItem) [_player.currentItem removeObserver:self forKeyPath:@"status"];
     } @catch (__unused NSException *e) {}
@@ -593,9 +760,295 @@ static NSString *MTFindFFmpeg(void) {
 
 @end
 
-#pragma mark - 扩展入口
+#pragma mark - 格式转换器
 
-/// 支持格式页
+@interface MTConvertPreset : NSObject
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *sub;
+@property (nonatomic, copy) NSString *ext;
+@property (nonatomic, copy) NSArray *(^build)(NSString *in, NSString *out);
+@end
+
+@implementation MTConvertPreset
+@end
+
+static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
+    NSMutableArray *a = [NSMutableArray array];
+    void (^add)(NSString *, NSString *, NSString *, NSArray *(^)(NSString *, NSString *)) =
+    ^(NSString *t, NSString *s, NSString *e, NSArray *(^b)(NSString *, NSString *)) {
+        MTConvertPreset *p = [MTConvertPreset new];
+        p.title = t; p.sub = s; p.ext = e; p.build = b;
+        [a addObject:p];
+    };
+    add(@"MP4 · H.264 + AAC", @"硬件编码，兼容性最好，速度最快", @"mp4", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-c:v", @"h264_videotoolbox", @"-b:v", @"6M",
+                 @"-c:a", @"aac", @"-b:a", @"192k", @"-movflags", @"+faststart", out];
+    });
+    add(@"MP4 · 720p 压缩", @"缩到 720p + 2.5Mbps，体积大幅变小", @"mp4", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-vf", @"scale=-2:720:flags=lanczos",
+                 @"-c:v", @"h264_videotoolbox", @"-b:v", @"2500k",
+                 @"-c:a", @"aac", @"-b:a", @"128k", @"-movflags", @"+faststart", out];
+    });
+    add(@"MP4 · 无损换封装", @"不重新编码，只换封装（几秒完成）", @"mp4", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-c", @"copy", @"-movflags", @"+faststart", @"-max_muxing_queue_size", @"2048", out];
+    });
+    add(@"MOV · H.264 + AAC", @"苹果生态常用容器", @"mov", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-c:v", @"h264_videotoolbox", @"-b:v", @"6M",
+                 @"-c:a", @"aac", @"-b:a", @"192k", out];
+    });
+    add(@"MKV · H.264 + AAC", @"多音轨/字幕友好", @"mkv", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-c:v", @"h264_videotoolbox", @"-b:v", @"6M",
+                 @"-c:a", @"aac", @"-b:a", @"192k", out];
+    });
+    add(@"AVI · MPEG-4 + PCM", @"老播放器/老设备兼容", @"avi", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-c:v", @"mpeg4", @"-q:v", @"4", @"-c:a", @"pcm_s16le", out];
+    });
+    add(@"GIF · 480px 动图", @"转成微信/聊天能直接发的动图", @"gif", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-vf", @"fps=12,scale=480:-2:flags=lanczos", @"-loop", @"0", out];
+    });
+    add(@"提取音频 · M4A（AAC 192k）", @"只留声音", @"m4a", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out];
+    });
+    add(@"提取音频 · WAV（无损 PCM）", @"不压缩，体积大", @"wav", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-vn", @"-c:a", @"pcm_s16le", out];
+    });
+    add(@"提取音频 · FLAC（无损压缩）", @"无损但比 WAV 小一半", @"flac", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-vn", @"-c:a", @"flac", out];
+    });
+    add(@"提取音频 · Opus（64k）", @"体积极小，语音/播客首选", @"opus", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-vn", @"-c:a", @"opus", @"-b:a", @"64k", @"-strict", @"-2", out];
+    });
+    add(@"截图 · 首帧 PNG", @"导出第一帧图片", @"png", ^NSArray *(NSString *in, NSString *out) {
+        return @[@"-i", in, @"-frames:v", @"1", out];
+    });
+    return a;
+}
+
+@interface MTConverterController : UITableViewController
+@property (nonatomic, copy) NSString *path;
+@property (nonatomic, strong) NSArray<MTConvertPreset *> *presets;
+
+// 进度态
+@property (nonatomic, strong) UIView *mask;
+@property (nonatomic, strong) UIProgressView *bar;
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) UIButton *cancelBtn;
+@property (nonatomic, assign) pid_t pid;
+@property (nonatomic, assign) double duration;
+@property (nonatomic, copy) NSString *outPath;
+@property (nonatomic, copy) NSString *partial;
+@property (nonatomic, assign) BOOL cancelled;
+@end
+
+@implementation MTConverterController
+
+- (instancetype)initWithPath:(NSString *)path {
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        _path = [path copy];
+        _presets = MTVideoPresets();
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"格式转换";
+    self.tableView.backgroundColor = MTColor(@"bg", [UIColor colorWithWhite:0.09 alpha:1]);
+    self.tableView.separatorColor = [UIColor colorWithWhite:1 alpha:0.08];
+    if (self.presentingViewController) {
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                                                             target:self action:@selector(dismissSelf)];
+    }
+}
+
+- (void)dismissSelf { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.presets.count; }
+
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
+    return [NSString stringWithFormat:@"%@\n%@", self.path.lastPathComponent ?: @"", MTFFVersion()];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    static NSString *cid = @"c";
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:cid];
+    if (!c) c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cid];
+    MTConvertPreset *p = self.presets[ip.row];
+    c.textLabel.text = p.title;
+    c.textLabel.textColor = MTColor(@"text", [UIColor whiteColor]);
+    c.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    c.detailTextLabel.text = p.sub;
+    c.detailTextLabel.textColor = [UIColor colorWithWhite:0.55 alpha:1];
+    c.detailTextLabel.font = [UIFont systemFontOfSize:11];
+    c.backgroundColor = MTColor(@"cell", [UIColor colorWithWhite:0.14 alpha:1]);
+    c.selectionStyle = UITableViewCellSelectionStyleDefault;
+    return c;
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    [self startWithPreset:self.presets[ip.row]];
+}
+
+- (void)startWithPreset:(MTConvertPreset *)p {
+    NSString *ff = MTFFPath();
+    if (!ff) { [self alert:@"找不到内置 ffmpeg"] ; return; }
+    if (!MTExtProcessAvailable || !MTExtProcessAvailable()) {
+        [self alert:[NSString stringWithFormat:@"当前宿主环境不能起子进程。\n%@",
+                     MTExtProcessUnavailableReason ? (MTExtProcessUnavailableReason() ?: @"") : @""]];
+        return;
+    }
+    NSString *dir = self.path.stringByDeletingLastPathComponent ?: @"/var/mobile";
+    NSString *base = self.path.lastPathComponent.stringByDeletingPathExtension ?: @"output";
+    NSString *out = [dir stringByAppendingPathComponent:[base stringByAppendingPathExtension:p.ext]];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    int i = 2;
+    while ([fm fileExistsAtPath:out]) {
+        out = [dir stringByAppendingPathComponent:
+               [NSString stringWithFormat:@"%@-%d.%@", base, i++, p.ext]];
+    }
+    self.outPath = out;
+    self.cancelled = NO;
+    [self showProgressUI:p];
+
+    __weak typeof(self) ws = self;
+    MTFFProbeDuration(ff, self.path, ^(double dur) {
+        ws.duration = dur;
+        [ws runPreset:p ff:ff];
+    });
+}
+
+- (void)runPreset:(MTConvertPreset *)p ff:(NSString *)ff {
+    NSMutableArray *args = [NSMutableArray arrayWithArray:@[@"-y", @"-hide_banner", @"-nostdin", @"-loglevel", @"error"]];
+    [args addObjectsFromArray:p.build(self.path, self.outPath)];
+    [args addObjectsFromArray:@[@"-progress", @"pipe:1", @"-nostats"]];
+
+    __block NSMutableString *lineBuf = [NSMutableString string];
+    __weak typeof(self) ws = self;
+    MTFFRun(ff, args, self.path.stringByDeletingLastPathComponent, ^(NSString *chunk, BOOL isStderr) {
+        if (!chunk.length) return;
+        [lineBuf appendString:chunk];
+        // 按行取 out_time_ms / out_time_us
+        NSArray *lines = [lineBuf componentsSeparatedByString:@"\n"];
+        if (lines.count > 1) [lineBuf setString:lines.lastObject];
+        for (NSUInteger i = 0; i + 1 < lines.count; i++) {
+            NSString *ln = lines[i];
+            double sec = -1;
+            if ([ln hasPrefix:@"out_time_us="]) sec = [ln substringFromIndex:12].doubleValue / 1e6;
+            else if ([ln hasPrefix:@"out_time_ms="]) sec = [ln substringFromIndex:12].doubleValue / 1e6;
+            if (sec < 0) continue;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (ws.duration > 0.1) {
+                    double f = MAX(0, MIN(0.999, sec / ws.duration));
+                    [ws.bar setProgress:(float)f animated:YES];
+                    ws.statusLabel.text = [NSString stringWithFormat:@"%d%%  %@ / %@",
+                                           (int)(f * 100), MTFmtTime(sec), MTFmtTime(ws.duration)];
+                } else {
+                    ws.statusLabel.text = MTFmtTime(sec);
+                }
+            });
+        }
+    }, ^(int status) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [ws finishWithStatus:status];
+        });
+    }, &_pid);
+}
+
+- (void)finishWithStatus:(int)status {
+    NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:self.outPath error:NULL];
+    long long size = [a[NSFileSize] longLongValue];
+    [self hideProgressUI];
+    if (self.cancelled) {
+        [[NSFileManager defaultManager] removeItemAtPath:self.outPath error:NULL];
+        return;
+    }
+    if (size > 0) {
+        NSString *msg = [NSString stringWithFormat:@"已保存：\n%@\n\n大小 %@",
+                         self.outPath.lastPathComponent, MTFmtSize(size)];
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"转换完成"
+                                                                   message:msg
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+        __weak typeof(self) ws = self;
+        [ac addAction:[UIAlertAction actionWithTitle:@"播放" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            NSString *p = ws.outPath;
+            [ws dismissViewControllerAnimated:YES completion:^{
+                [ws openPlayerForPath:p];
+            }];
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:ac animated:YES completion:nil];
+    } else {
+        [[NSFileManager defaultManager] removeItemAtPath:self.outPath error:NULL];
+        [self alert:[NSString stringWithFormat:@"转换失败（ffmpeg 退出码 %d）\n可能是目标格式不支持源文件的编码，换一个预设再试。", status]];
+    }
+}
+
+- (void)openPlayerForPath:(NSString *)p {
+    MTAVPlayerViewController *vc = [[MTAVPlayerViewController alloc] initWithPath:p];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [MTTopVC() presentViewController:nav animated:YES completion:nil];
+}
+
+#pragma mark 进度界面
+
+- (void)showProgressUI:(MTConvertPreset *)p {
+    if (!self.mask) {
+        _mask = [[UIView alloc] initWithFrame:CGRectZero];
+        _mask.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+        _bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+        _bar.progressTintColor = [UIColor whiteColor];
+        _bar.trackTintColor = [UIColor colorWithWhite:1 alpha:0.2];
+        _statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _statusLabel.textColor = [UIColor whiteColor];
+        _statusLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+        _statusLabel.textAlignment = NSTextAlignmentCenter;
+        _statusLabel.numberOfLines = 2;
+        _cancelBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_cancelBtn setTitle:@"取消" forState:UIControlStateNormal];
+        [_cancelBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        _cancelBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        [_cancelBtn addTarget:self action:@selector(cancelConvert) forControlEvents:UIControlEventTouchUpInside];
+        [_mask addSubview:_bar];
+        [_mask addSubview:_statusLabel];
+        [_mask addSubview:_cancelBtn];
+    }
+    _mask.frame = self.view.bounds;
+    _mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _bar.frame = CGRectMake(28, self.view.bounds.size.height / 2 - 30, self.view.bounds.size.width - 56, 3);
+    _statusLabel.frame = CGRectMake(24, self.view.bounds.size.height / 2 - 70, self.view.bounds.size.width - 48, 34);
+    _cancelBtn.frame = CGRectMake(0, self.view.bounds.size.height / 2 + 6, self.view.bounds.size.width, 34);
+    _statusLabel.text = [NSString stringWithFormat:@"%@\n正在转换…", p.title];
+    [_bar setProgress:0 animated:NO];
+    [self.view addSubview:_mask];
+    self.navigationItem.leftBarButtonItem.enabled = NO;
+}
+
+- (void)hideProgressUI {
+    [_mask removeFromSuperview];
+    self.navigationItem.leftBarButtonItem.enabled = YES;
+}
+
+- (void)cancelConvert {
+    self.cancelled = YES;
+    if (self.pid > 0 && MTExtProcessKill) MTExtProcessKill(self.pid);
+    [self hideProgressUI];
+    [[NSFileManager defaultManager] removeItemAtPath:self.outPath error:NULL];
+}
+
+- (void)alert:(NSString *)msg {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"格式转换"
+                                                               message:msg
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:ac animated:YES completion:nil];
+}
+
+@end
+
+#pragma mark - 关于页
+
 @interface MTAVAboutController : UIViewController
 @end
 
@@ -609,23 +1062,55 @@ static NSString *MTFindFFmpeg(void) {
     tv.textColor = MTColor(@"text", [UIColor whiteColor]);
     tv.font = [UIFont systemFontOfSize:13];
     tv.text =
-    @"AV 播放器扩展 1.0.0\n\n"
-    @"· 双击视频/音频文件，默认用本扩展打开（可在 扩展管理 → 本扩展 里按格式关闭接管）\n"
-    @"· 长按 →「打开方式」里也会出现「AV 播放器」\n"
-    @"· 手势：单击显隐控制条，双击播放/暂停\n"
-    @"· 控制条：进度拖动、0.5×~2× 倍速、静音、适应/填充切换\n\n"
-    @"原生可解（AVFoundation）：mp4 / mov / m4v / 3gp / ts / mp3 / m4a / aac / flac / wav / aiff / caf\n\n"
-    @"需要转码才能播：avi / mkv / rmvb / wmv / flv / webm\n"
-    @"  设备上装了 ffmpeg（/var/jb/usr/bin/ffmpeg 或 /usr/bin/ffmpeg）时，\n"
-    @"  扩展会先尝试「只换封装（-c copy，快）」；不行再「重编码成 H.264（较慢）」，\n"
-    @"  转码结果放临时目录，播放结束自动清理。\n\n"
-    @"没有 ffmpeg 时，AVI 这类文件会直接提示原因，不会卡住。\n"
-    @"提示：转码用宿主提供的进程接口，沙盒版 IPA 里不可用（会提示）。";
+    [NSString stringWithFormat:
+     @"AV 播放器扩展 1.1.0\n%@\n\n"
+     @"· 扩展包内自带 ffmpeg，不用另外装\n"
+     @"· 双击音视频文件直接开播；长按 →「打开方式」里有 播放器 / 格式转换\n"
+     @"· 手势：单击显隐控制条，双击播放/暂停\n"
+     @"· 控制条：进度拖动、0.5×~2× 倍速、静音、适应/填充\n\n"
+     @"原生直接播（AVFoundation）：mp4 / mov / m4v / 3gp / 3g2 / ts / m2ts / mp3 / m4a / aac / flac / wav / aiff / caf / opus\n\n"
+     @"自动转码后播：mkv / avi / divx / xvid / rmvb / rm / wmv / asf / flv / webm / mpg / vob / mxf / wtv / dv / ogv / swf / thp …\n"
+     @"冷门音频：ape / wv / tta / mpc / dsf / dff / ra / amr / au / ac3 / dts / wma / tak …\n\n"
+     @"转码顺序：只换封装 → 硬件 H.264（VideoToolbox）→ 软件 MPEG-4。\n"
+     @"大文件转码会比较久，转码结果放临时目录，退出播放器自动清理。", MTFFVersion()];
     tv.frame = CGRectInset(self.view.bounds, 12, 12);
     tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:tv];
 }
 @end
+
+#pragma mark - 顶层控制器
+
+static UIViewController *MTTopVC(void) {
+    UIWindow *win = nil;
+    if (@available(iOS 13.0, *)) {
+        for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+            if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+            if (sc.activationState != UISceneActivationStateForegroundActive) continue;
+            for (UIWindow *w in ((UIWindowScene *)sc).windows) {
+                if (w.isKeyWindow) { win = w; break; }
+            }
+            if (win) break;
+        }
+    }
+    if (!win) win = UIApplication.sharedApplication.keyWindow;
+    UIViewController *vc = win.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    return vc;
+}
+
+static void MTPresentModal(UIViewController *vc, NSString *title) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *top = MTTopVC();
+        if (!top) return;
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        vc.title = title;
+        @try { [top presentViewController:nav animated:YES completion:nil]; } @catch (__unused NSException *e) {}
+    });
+}
+
+#pragma mark - 扩展入口
 
 @interface MTAVPlayerExt : NSObject <MTExtAVExtension>
 @end
@@ -639,26 +1124,30 @@ static NSString *MTFindFFmpeg(void) {
 - (UIViewController *)mt_makeEditorForPath:(NSString *)path {
     if (!path.length) return nil;
     // 宿主 presentEditor: 自己会套一层 UINavigationController，这里只返回播放页
-    MTAVPlayerViewController *vc = [[MTAVPlayerViewController alloc] initWithPath:path];
-    return vc;
+    return [[MTAVPlayerViewController alloc] initWithPath:path];
 }
 
 - (NSArray<NSDictionary *> *)mt_openWithItemsForPath:(NSString *)path {
     if (!path.length) return @[];
-    static NSSet *s = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        s = [NSSet setWithArray:@[@"mp4",@"mov",@"m4v",@"mkv",@"avi",@"ts",@"m2ts",@"webm",@"flv",@"wmv",
-                                  @"rmvb",@"rm",@"3gp",@"mpg",@"mpeg",@"mp3",@"m4a",@"aac",@"flac",
-                                  @"wav",@"aiff",@"caf",@"opus",@"ogg"]];
-    });
-    if (![s containsObject:path.pathExtension.lowercaseString]) return @[];
-    return @[@{
-        @"title": @"AV 播放器",
-        @"sym": @"play.rectangle.fill",
-        @"cat": @"video",
-        @"desc": @"AVFoundation 播放（AVI/ MKV 需 ffmpeg 转码）"
-    }];
+    if (![MTHandledExts() containsObject:path.pathExtension.lowercaseString]) return @[];
+    NSString *p = [path copy];
+    return @[
+        @{ @"title": @"AV 播放器",
+           @"sym": @"play.rectangle.fill",
+           @"cat": @"video",
+           @"desc": @"内置 FFmpeg 解码，冷门格式也能播",
+           @"handler": ^(NSString *pp) {
+               MTPresentModal([[MTAVPlayerViewController alloc] initWithPath:pp ?: p], @"播放");
+           } },
+        @{ @"title": @"格式转换",
+           @"sym": @"arrow.triangle.2.circlepath",
+           @"cat": @"video",
+           @"desc": @"MP4/MOV/MKV/AVI/GIF/M4A/WAV/FLAC…",
+           @"handler": ^(NSString *pp) {
+               MTConverterController *vc = [[MTConverterController alloc] initWithPath:pp ?: p];
+               MTPresentModal(vc, @"格式转换");
+           } },
+    ];
 }
 
 @end
@@ -666,6 +1155,8 @@ static NSString *MTFindFFmpeg(void) {
 __attribute__((constructor)) static void MTAVInit(void) {
     MTExtProcessSpawn = (void *)dlsym(RTLD_DEFAULT, "MTExtProcessSpawn");
     MTExtProcessKill = (void *)dlsym(RTLD_DEFAULT, "MTExtProcessKill");
+    MTExtProcessAvailable = (void *)dlsym(RTLD_DEFAULT, "MTExtProcessAvailable");
+    MTExtProcessUnavailableReason = (void *)dlsym(RTLD_DEFAULT, "MTExtProcessUnavailableReason");
 }
 
 id<MTExtAVExtension> MTCreateExtension(void) { return [MTAVPlayerExt new]; }

@@ -1,16 +1,18 @@
 {
   "framework": "v2.1.0",
   "id": "com.lgyz.mt.ext.avplayer",
-  "name": "AV 播放器",
-  "version": "1.0.0",
+  "name": "AV 播放器 + 格式转换",
+  "version": "1.1.0",
   "author": "lgyz",
-  "description": "基于 AVFoundation 的视频/音频播放器扩展：双击视频直接用扩展打开，手势缩放、倍速、进度拖动、画面比例切换；AVI/MKV/RMVB 等 AVFoundation 解不了的封装，若系统装了 ffmpeg 会自动先转成 mp4 再播。",
+  "description": "内置 FFmpeg 6.1.1 的播放器与格式转换扩展：常见格式 AVFoundation 直接播，MKV/AVI/RMVB/WMV/FLV/OGV/ASF/MXF 等由内置 ffmpeg 自动换封装或硬件转码后播，APE/WV/TTA/MPC/DSF 等冷门音频同样支持。「打开方式…」里还带格式转换器（MP4/MOV/MKV/AVI/GIF/M4A/WAV/FLAC/Opus/首帧截图），全部离线，不需要设备另外装 ffmpeg。",
   "dylib": "MTAVPlayerExt.dylib",
-  "editorExtensions": ["mp4","mov","m4v","mkv","avi","ts","m2ts","webm","flv","wmv","rmvb","rm","3gp","mpg","mpeg","mp3","m4a","aac","flac","wav","aiff","caf","opus","ogg"],
+  "editorExtensions": ["mp4","mov","m4v","mkv","mka","webm","avi","divx","xvid","ts","m2ts","mts","m2t","tp","trp","flv","f4v","wmv","asf","rm","rmvb","3gp","3g2","mpg","mpeg","mpe","m1v","m2v","vob","mp3","m4a","m4b","aac","flac","wav","aiff","aif","aifc","caf","ape","wv","tta","mpc","dsf","dff","ra","amr","au","snd","ac3","eac3","dts","opus","ogg","oga","ogv","ogm","spx","wma","tak","mxf","wtv","nut","dv","ivf","swf","thp","vivo","mmf","oma","y4m","h264","h265","hevc","gif","apng"],
   "editors": [
     { "format": "mp4", "name": "AV 播放器", "icon": "play.rectangle.fill" },
     { "format": "mkv", "name": "AV 播放器", "icon": "play.rectangle.fill" },
-    { "format": "avi", "name": "AV 播放器", "icon": "play.rectangle.fill" }
+    { "format": "avi", "name": "AV 播放器", "icon": "play.rectangle.fill" },
+    { "format": "rmvb", "name": "AV 播放器", "icon": "play.rectangle.fill" },
+    { "format": "mp3", "name": "AV 播放器", "icon": "music.note" }
   ],
   "sidebar": {
     "category": "播放器",
@@ -18,5 +20,6 @@
       { "id": "about", "title": "关于与支持格式", "icon": "info.circle" }
     ]
   },
+  "iconImage": "icon.png",
   "capabilities": ["terminal"]
 }
