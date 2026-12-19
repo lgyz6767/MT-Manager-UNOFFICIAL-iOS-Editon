@@ -36,6 +36,7 @@ static BOOL (*MTExtProcessAvailable)(void);
 static NSString *(*MTExtProcessUnavailableReason)(void);
 
 static UIViewController *MTTopVC(void);
+static void MTPresentModal(UIViewController *vc, NSString *title);
 
 #pragma mark - 主题色 / 小工具
 
@@ -235,6 +236,11 @@ static void MTFFProbeDuration(NSString *exe, NSString *path, void (^done)(double
 @property (nonatomic, assign) NSTimeInterval transcodeStart;
 @property (nonatomic, assign) double transcodeDuration;
 @property (nonatomic, assign) float playbackRate;
+@property (nonatomic, copy) NSString *transcodeStepName;
+@property (nonatomic, assign) double transcodeProgress;
+@property (nonatomic, copy) NSString *transcodeLastErr;
+@property (nonatomic, assign) NSTimeInterval stepStartedAt;
+@property (nonatomic, assign) BOOL stepOutputSeen;
 @end
 
 @implementation MTAVPlayerViewController
@@ -629,7 +635,33 @@ static void MTFFProbeDuration(NSString *exe, NSString *path, void (^done)(double
     });
 }
 
-#pragma mark 内置 ffmpeg 转码（三级兜底）
+#pragma mark 内置 ffmpeg 自检 + 转码
+
+// 一次性自检：内置 ffmpeg 能不能在这个设备上真的跑起来
+static void MTFFSelfTest(NSString *exe, void (^done)(BOOL ok, NSString *msg)) {
+    static BOOL sChecked = NO;
+    static BOOL sOK = NO;
+    static NSString *sMsg = nil;
+    if (sChecked) { if (done) done(sOK, sMsg); return; }
+    __block NSMutableString *buf = [NSMutableString string];
+    __block BOOL fired = NO;
+    void (^finish)(int) = ^(int status) {
+        if (fired) return;
+        fired = YES;
+        sChecked = YES;
+        NSString *txt = buf ?: @"";
+        BOOL ok = ([txt rangeOfString:@"ffmpeg version"].location != NSNotFound);
+        sOK = ok;
+        sMsg = ok ? [txt componentsSeparatedByString:@"\n"].firstObject : (txt.length ? txt : @"进程没有输出");
+        if (done) done(ok, sMsg);
+    };
+    MTFFRun(exe, @[@"-hide_banner", @"-version"], @"/var/mobile",
+            ^(NSString *chunk, BOOL isStderr) {
+                if (buf.length < 4000) [buf appendString:chunk ?: @""];
+            },
+            ^(int status) { dispatch_async(dispatch_get_main_queue(), ^{ finish(status); }); }, NULL);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ finish(-9); });
+}
 
 - (void)beginTranscode {
     self.transcoding = YES;
@@ -651,69 +683,153 @@ static void MTFFProbeDuration(NSString *exe, NSString *path, void (^done)(double
     }
 
     self.transcodeStart = [NSDate timeIntervalSinceReferenceDate];
-    self.hintLabel.text = @"正在分析文件…";
+    self.stepStartedAt = self.transcodeStart;
+    self.hintLabel.text = @"正在检查内置 FFmpeg…";
     __weak typeof(self) ws = self;
-    MTFFProbeDuration(ff, self.path, ^(double dur) {
-        ws.transcodeDuration = dur;
-        [ws transcodeStep:0 ff:ff];
+
+    MTFFSelfTest(ff, ^(BOOL ok, NSString *msg) {
+        if (!ok) {
+            ws.transcoding = NO;
+            [ws showError:[NSString stringWithFormat:@"内置 FFmpeg 在这台设备上跑不起来：\n%@\n\n路径：%@", msg ?: @"", ff]];
+            return;
+        }
+        ws.hintLabel.text = [NSString stringWithFormat:@"正在分析文件…\n%@", msg ?: @""];
+        MTFFProbeDuration(ff, ws.path, ^(double dur) {
+            ws.transcodeDuration = dur;
+            [ws transcodeStep:0 ff:ff];
+        });
     });
-    self.transcodeTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
-        if (!ws.transcoding) return;
-        NSTimeInterval el = [NSDate timeIntervalSinceReferenceDate] - ws.transcodeStart;
-        ws.hintLabel.text = [NSString stringWithFormat:@"正在用内置 FFmpeg 转码…\n已用时 %@", MTFmtTime(el)];
-    }];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (ws.transcodeTimer) [ws.transcodeTimer invalidate];
+        ws.transcodeTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+            [ws refreshTranscodeHint];
+        }];
+    });
+}
+
+- (void)refreshTranscodeHint {
+    if (!self.transcoding) return;
+    NSTimeInterval el = [NSDate timeIntervalSinceReferenceDate] - self.transcodeStart;
+    NSString *stepText = (_transcodeStepName.length ? _transcodeStepName : @"正在分析文件");
+    NSMutableString *s = [NSMutableString stringWithFormat:@"%@ · 已用时 %@", stepText, MTFmtTime(el)];
+    if (_transcodeProgress > 0.01 && self.transcodeDuration > 0.5) {
+        double done = self.transcodeDuration * _transcodeProgress;
+        [s appendFormat:@"\n%d%%  %@ / %@", (int)(MAX(0, MIN(1, _transcodeProgress)) * 100),
+         MTFmtTime(done), MTFmtTime(self.transcodeDuration)];
+    }
+    NSString *last = _transcodeLastErr;
+    if (last.length) [s appendFormat:@"\n%@", last];
+    self.hintLabel.text = s;
+
+    // 看门狗：45 秒一点输出都没有，说明进程根本没跑起来（exec 被拒 / dyld 失败）
+    if (!_stepOutputSeen && el > 45 && _transcodePid > 0) {
+        self.transcoding = NO;
+        [self.transcodeTimer invalidate];
+        self.transcodeTimer = nil;
+        if (MTExtProcessKill) MTExtProcessKill(_transcodePid);
+        _transcodePid = 0;
+        [self showError:[NSString stringWithFormat:
+            @"内置 FFmpeg 45 秒没有任何输出，进程没跑起来。\n路径：%@\n\n"
+            @"可以到「格式转换 → 诊断」里点一下自检，把结果发我。", MTFFPath() ?: @"(未知)"]];
+    }
 }
 
 - (void)transcodeStep:(NSInteger)step ff:(NSString *)ff {
     NSString *out = [NSTemporaryDirectory() stringByAppendingPathComponent:
                      [NSString stringWithFormat:@"mt_av_%u.mp4", arc4random()]];
     BOOL audio = MTIsAudioOnly(self.path);
-    NSMutableArray *args = [NSMutableArray arrayWithArray:@[@"-y", @"-hide_banner", @"-nostdin", @"-loglevel", @"error", @"-i", self.path]];
+    NSMutableArray *args = [NSMutableArray arrayWithArray:
+        @[@"-y", @"-hide_banner", @"-nostdin", @"-loglevel", @"error", @"-i", self.path]];
 
-    if (step == 0) {
-        // 1) 只换封装（几秒，不损画质）
-        if (audio) {
-            [args addObjectsFromArray:@[@"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out]];
-        } else {
-            [args addObjectsFromArray:@[@"-c", @"copy", @"-movflags", @"+faststart",
-                                        @"-max_muxing_queue_size", @"2048", out]];
-        }
+    if (audio) {
+        [args addObjectsFromArray:@[@"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out]];
+    } else if (step == 0) {
+        // 1) 视频原样复制 + 音频转 AAC（AVI/Xvid 这类最快，几秒到几十秒）
+        [args addObjectsFromArray:@[@"-sn", @"-dn", @"-map", @"0:v:0?", @"-map", @"0:a:0?"]];
+        [args addObjectsFromArray:@[@"-c:v", @"copy", @"-c:a", @"aac", @"-b:a", @"192k",
+                                    @"-movflags", @"+faststart", @"-max_muxing_queue_size", @"2048", out]];
     } else if (step == 1) {
-        // 2) 硬件 H.264 / AAC
-        if (audio) {
-            [args addObjectsFromArray:@[@"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out]];
-        } else {
-            [args addObjectsFromArray:@[@"-c:v", @"h264_videotoolbox", @"-b:v", @"6M",
-                                        @"-c:a", @"aac", @"-b:a", @"192k",
-                                        @"-movflags", @"+faststart", out]];
-        }
+        // 2) 硬件 H.264 + AAC
+        [args addObjectsFromArray:@[@"-sn", @"-dn", @"-map", @"0:v:0?", @"-map", @"0:a:0?"]];
+        [args addObjectsFromArray:@[@"-vf", @"scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                                    @"-c:v", @"h264_videotoolbox", @"-b:v", @"6M",
+                                    @"-c:a", @"aac", @"-b:a", @"192k",
+                                    @"-movflags", @"+faststart", @"-max_muxing_queue_size", @"2048", out]];
     } else {
-        // 3) 软件 MPEG-4 兜底（videotoolbox 某些老封装会失败）
-        if (audio) {
-            [args addObjectsFromArray:@[@"-vn", @"-c:a", @"aac", @"-b:a", @"192k", out]];
-        } else {
-            [args addObjectsFromArray:@[@"-c:v", @"mpeg4", @"-q:v", @"3",
-                                        @"-c:a", @"aac", @"-b:a", @"192k",
-                                        @"-movflags", @"+faststart", out]];
-        }
+        // 3) 软件 MPEG-4 兜底
+        [args addObjectsFromArray:@[@"-sn", @"-dn", @"-map", @"0:v:0?", @"-map", @"0:a:0?"]];
+        [args addObjectsFromArray:@[@"-vf", @"scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                                    @"-c:v", @"mpeg4", @"-q:v", @"3",
+                                    @"-c:a", @"aac", @"-b:a", @"192k",
+                                    @"-movflags", @"+faststart", @"-max_muxing_queue_size", @"2048", out]];
     }
 
-    NSString *tip = (step == 0) ? @"正在换封装（快）…" : (step == 1 ? @"正在硬件编码…" : @"正在软件编码（较慢）…");
-    self.hintLabel.text = [NSString stringWithFormat:@"%@\n%@", tip, self.path.lastPathComponent ?: @""];
+    static NSArray *names = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        names = @[@"换封装 + 音频转 AAC", @"硬件编码 H.264", @"软件编码 MPEG-4"];
+    });
+    _transcodeStepName = names[MIN((NSUInteger)step, names.count - 1)];
+    _transcodeProgress = 0;
+    _transcodeLastErr = nil;
+    _stepStartedAt = [NSDate timeIntervalSinceReferenceDate];
+    _stepOutputSeen = NO;
+    [self refreshTranscodeHint];
+
     __weak typeof(self) ws = self;
     [args addObjectsFromArray:@[@"-progress", @"pipe:1", @"-nostats"]];
 
-    MTFFRun(ff, args, NSTemporaryDirectory(), ^(NSString *chunk, BOOL isStderr) {}, ^(int status) {
+    __block NSMutableString *lineBuf = [NSMutableString string];
+    __block NSMutableString *errBuf = [NSMutableString string];
+
+    MTFFRun(ff, args, NSTemporaryDirectory(), ^(NSString *chunk, BOOL isStderr) {
+        if (!chunk.length) return;
+        ws.stepOutputSeen = YES;
+        if (isStderr) {
+            if (errBuf.length < 3000) [errBuf appendString:chunk];
+            NSArray *ls = [errBuf componentsSeparatedByString:@"\n"];
+            NSString *last = @"";
+            for (NSString *l in ls) if ([l stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length) last = l;
+            if (last.length) {
+                if (last.length > 90) last = [[last substringToIndex:90] stringByAppendingString:@"…"];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    ws.transcodeLastErr = last;
+                    [ws refreshTranscodeHint];
+                });
+            }
+            return;
+        }
+        [lineBuf appendString:chunk];
+        NSArray *lines = [lineBuf componentsSeparatedByString:@"\n"];
+        if (lines.count > 1) [lineBuf setString:lines.lastObject];
+        for (NSUInteger i = 0; i + 1 < lines.count; i++) {
+            NSString *ln = lines[i];
+            double sec = -1;
+            if ([ln hasPrefix:@"out_time_us="]) sec = [ln substringFromIndex:12].doubleValue / 1e6;
+            else if ([ln hasPrefix:@"out_time_ms="]) sec = [ln substringFromIndex:12].doubleValue / 1e6;
+            if (sec < 0 || ws.transcodeDuration <= 0.5) continue;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                ws.transcodeProgress = MAX(0, MIN(0.999, sec / ws.transcodeDuration));
+            });
+        }
+    }, ^(int status) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (!ws.transcoding) return;
             NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:out error:NULL];
             long long size = [a[NSFileSize] longLongValue];
             if (size > 1024) {
                 [ws finishTranscodeWithPath:out];
                 return;
             }
+            NSString *tail = [errBuf copy];
             [[NSFileManager defaultManager] removeItemAtPath:out error:NULL];
-            if (step < 2) [ws transcodeStep:step + 1 ff:ff];
-            else [ws failTranscode:status];
+            if (step < 2) {
+                ws.transcodeLastErr = [NSString stringWithFormat:@"上一档失败（%d），换下一档…", status];
+                [ws transcodeStep:step + 1 ff:ff];
+            } else {
+                [ws failTranscode:status detail:tail];
+            }
         });
     }, &_transcodePid);
 }
@@ -729,11 +845,14 @@ static void MTFFProbeDuration(NSString *exe, NSString *path, void (^done)(double
     [self loadPlayerWithPath:p];
 }
 
-- (void)failTranscode:(int)status {
+- (void)failTranscode:(int)status detail:(NSString *)detail {
     self.transcoding = NO;
     [_transcodeTimer invalidate];
     _transcodeTimer = nil;
-    [self showError:[NSString stringWithFormat:@"转码失败（ffmpeg 退出码 %d）\n这个文件可能已损坏，或用了内置解码器也不支持的编码。", status]];
+    NSString *tail = detail ?: @"";
+    if (tail.length > 400) tail = [tail substringFromIndex:tail.length - 400];
+    [self showError:[NSString stringWithFormat:@"转码失败（退出码 %d）\n%@", status,
+                     tail.length ? tail : @"ffmpeg 没有输出错误信息"]];
 }
 
 #pragma mark 收尾
@@ -838,6 +957,10 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
 @property (nonatomic, copy) NSString *outPath;
 @property (nonatomic, copy) NSString *partial;
 @property (nonatomic, assign) BOOL cancelled;
+@property (nonatomic, copy) NSString *selfTestText;
+@property (nonatomic, copy) NSString *failDetail;
+@property (nonatomic, strong) NSTimer *elapsedTimer;
+@property (nonatomic, assign) NSTimeInterval startedAt;
 @end
 
 @implementation MTConverterController
@@ -859,20 +982,48 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
         self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
                                                                                              target:self action:@selector(dismissSelf)];
     }
+    self.selfTestText = @"FFmpeg：检查中…";
+    NSString *ff = MTFFPath();
+    __weak typeof(self) ws = self;
+    if (!ff) { self.selfTestText = @"FFmpeg：未找到（包里缺 bin/ffmpeg）"; }
+    else {
+        MTFFSelfTest(ff, ^(BOOL ok, NSString *msg) {
+            ws.selfTestText = ok ? [NSString stringWithFormat:@"FFmpeg：%@  ✔", msg]
+                                 : [NSString stringWithFormat:@"FFmpeg：跑不起来 ✘  %@", msg ?: @""];
+            [ws.tableView reloadData];
+        });
+    }
 }
 
 - (void)dismissSelf { [self dismissViewControllerAnimated:YES completion:nil]; }
 
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.presets.count; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    return s == 0 ? self.presets.count : 1;
+}
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
-    return [NSString stringWithFormat:@"%@\n%@", self.path.lastPathComponent ?: @"", MTFFVersion()];
+    if (s == 0)
+        return [NSString stringWithFormat:@"%@\n%@\n%@", self.path.lastPathComponent ?: @"",
+                MTFFVersion(), self.selfTestText ?: @""];
+    return @"诊断";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     static NSString *cid = @"c";
     UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:cid];
     if (!c) c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cid];
+    if (ip.section == 1) {
+        c.textLabel.text = @"FFmpeg 自检 / 支持格式";
+        c.textLabel.textColor = MTColor(@"text", [UIColor whiteColor]);
+        c.textLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        c.detailTextLabel.text = @"看内置 ffmpeg 能不能跑、带哪些解码器";
+        c.detailTextLabel.textColor = [UIColor colorWithWhite:0.55 alpha:1];
+        c.detailTextLabel.font = [UIFont systemFontOfSize:11];
+        c.backgroundColor = MTColor(@"cell", [UIColor colorWithWhite:0.14 alpha:1]);
+        return c;
+    }
     MTConvertPreset *p = self.presets[ip.row];
     c.textLabel.text = p.title;
     c.textLabel.textColor = MTColor(@"text", [UIColor whiteColor]);
@@ -887,6 +1038,7 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == 1) { [self runDiagnostics]; return; }
     [self startWithPreset:self.presets[ip.row]];
 }
 
@@ -924,9 +1076,14 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
     [args addObjectsFromArray:@[@"-progress", @"pipe:1", @"-nostats"]];
 
     __block NSMutableString *lineBuf = [NSMutableString string];
+    __block NSMutableString *errBuf = [NSMutableString string];
     __weak typeof(self) ws = self;
     MTFFRun(ff, args, self.path.stringByDeletingLastPathComponent, ^(NSString *chunk, BOOL isStderr) {
         if (!chunk.length) return;
+        if (isStderr) {
+            if (errBuf.length < 3000) [errBuf appendString:chunk];
+            return;
+        }
         [lineBuf appendString:chunk];
         // 按行取 out_time_ms / out_time_us
         NSArray *lines = [lineBuf componentsSeparatedByString:@"\n"];
@@ -950,9 +1107,57 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
         }
     }, ^(int status) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            ws.failDetail = errBuf;
             [ws finishWithStatus:status];
         });
     }, &_pid);
+
+    self.startedAt = [NSDate timeIntervalSinceReferenceDate];
+    [self.elapsedTimer invalidate];
+    self.elapsedTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+        if (!ws.mask.superview) { [t invalidate]; return; }
+        NSTimeInterval el = [NSDate timeIntervalSinceReferenceDate] - ws.startedAt;
+        NSString *base = ws.statusLabel.text ?: @"";
+        NSRange r = [base rangeOfString:@"　已用时"];
+        if (r.location != NSNotFound) base = [base substringToIndex:r.location];
+        ws.statusLabel.text = [NSString stringWithFormat:@"%@　已用时 %@", base, MTFmtTime(el)];
+    }];
+}
+
+- (void)runDiagnostics {
+    NSString *ff = MTFFPath();
+    if (!ff) { [self alert:@"找不到内置 ffmpeg"]; return; }
+    NSMutableString *out = [NSMutableString string];
+    [out appendFormat:@"路径：%@\n\n", ff];
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectZero];
+    tv.editable = NO;
+    tv.backgroundColor = MTColor(@"bg", [UIColor colorWithWhite:0.09 alpha:1]);
+    tv.textColor = MTColor(@"text", [UIColor whiteColor]);
+    tv.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    tv.text = [out copy];
+    UIViewController *page = [UIViewController new];
+    page.title = @"FFmpeg 诊断";
+    tv.frame = page.view.bounds;
+    tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [page.view addSubview:tv];
+    page.view.backgroundColor = tv.backgroundColor;
+    [self.navigationController pushViewController:page animated:YES];
+
+    __weak typeof(tv) wtv = tv;
+    MTFFRun(ff, @[@"-hide_banner", @"-version"], @"/var/mobile", ^(NSString *c, BOOL e) {
+        dispatch_async(dispatch_get_main_queue(), ^{ wtv.text = [wtv.text stringByAppendingString:c ?: @""]; });
+    }, ^(int st) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            wtv.text = [wtv.text stringByAppendingFormat:@"\n\n[version 退出码 %d]\n\n==== 支持的格式 ====\n", st];
+        });
+        MTFFRun(ff, @[@"-hide_banner", @"-formats"], @"/var/mobile", ^(NSString *c, BOOL e) {
+            dispatch_async(dispatch_get_main_queue(), ^{ wtv.text = [wtv.text stringByAppendingString:c ?: @""]; });
+        }, ^(int st2) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                wtv.text = [wtv.text stringByAppendingFormat:@"\n[formats 退出码 %d]\n", st2];
+            });
+        }, NULL);
+    }, NULL);
 }
 
 - (void)finishWithStatus:(int)status {
@@ -980,15 +1185,15 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
         [self presentViewController:ac animated:YES completion:nil];
     } else {
         [[NSFileManager defaultManager] removeItemAtPath:self.outPath error:NULL];
-        [self alert:[NSString stringWithFormat:@"转换失败（ffmpeg 退出码 %d）\n可能是目标格式不支持源文件的编码，换一个预设再试。", status]];
+        NSString *tail = self.failDetail ?: @"";
+        if (tail.length > 600) tail = [tail substringFromIndex:tail.length - 600];
+        [self alert:[NSString stringWithFormat:@"转换失败（ffmpeg 退出码 %d）\n%@", status,
+                     tail.length ? tail : @"ffmpeg 没有输出错误信息，换一个预设再试。"]];
     }
 }
 
 - (void)openPlayerForPath:(NSString *)p {
-    MTAVPlayerViewController *vc = [[MTAVPlayerViewController alloc] initWithPath:p];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationFullScreen;
-    [MTTopVC() presentViewController:nav animated:YES completion:nil];
+    MTPresentModal([[MTAVPlayerViewController alloc] initWithPath:p], @"播放");
 }
 
 #pragma mark 进度界面
@@ -1099,15 +1304,30 @@ static UIViewController *MTTopVC(void) {
     return vc;
 }
 
-static void MTPresentModal(UIViewController *vc, NSString *title) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+static void MTPresentNav(UIViewController *nav, int tries) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIViewController *top = MTTopVC();
-        if (!top) return;
-        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-        nav.modalPresentationStyle = UIModalPresentationFullScreen;
-        vc.title = title;
-        @try { [top presentViewController:nav animated:YES completion:nil]; } @catch (__unused NSException *e) {}
+        if (!top || !top.view.window) {
+            if (tries > 0) { MTPresentNav(nav, tries - 1); return; }
+            top = UIApplication.sharedApplication.keyWindow.rootViewController ?: top;
+            if (!top) return;
+        }
+        UIViewController *busy = top.presentedViewController;
+        if (busy && tries > 0) {
+            // 「打开方式」面板正在关、或别的弹窗还在 → 等一下再弹，别硬弹（会静默失败）
+            MTPresentNav(nav, tries - 1);
+            return;
+        }
+        @try { [top presentViewController:nav animated:YES completion:nil]; }
+        @catch (__unused NSException *e) {}
     });
+}
+
+static void MTPresentModal(UIViewController *vc, NSString *title) {
+    if (title.length && !vc.title.length) vc.title = title;
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    MTPresentNav(nav, 25);
 }
 
 #pragma mark - 扩展入口
