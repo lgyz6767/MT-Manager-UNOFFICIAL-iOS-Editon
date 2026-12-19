@@ -27,7 +27,8 @@
 @end
 
 // 进程内转码（MTAVTranscode.m，静态链接 libav*）：返回 nil 表示成功
-extern NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, BOOL allowEncode,
+// mode: 0 换封装 / 1 硬件编码 / 2 软件编码
+extern NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode,
                                   void (^prog)(double p));
 
 typedef void (^MTExtOutBlock)(NSString *chunk, BOOL isStderr);
@@ -223,7 +224,7 @@ static NSString *MTFFPath(void) {
 static NSString *MTFFTrace(void) { return gFFTrace ?: @""; }
 
 static NSString *MTFFVersion(void) {
-    return @"扩展 1.2.0 · 进程内 libav（静态链接，无子进程）";
+    return @"扩展 1.2.1 · 进程内 libav（静态链接，无子进程）";
 }
 
 // ---- 日志 + 线程安全缓冲 ----
@@ -258,6 +259,14 @@ void MTAVLog(NSString *fmt, ...) {
             [line writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         }
     } @catch (__unused NSException *e) {}
+}
+
+// 给 C 侧（MTAVTranscode.m）用的日志入口
+void MTAVLogf(NSString *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    MTAVLog(@"%@", msg);
 }
 
 static void MTBufAppend(NSMutableString *buf, NSString *s, NSUInteger cap) {
@@ -861,7 +870,7 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
     __weak typeof(self) ws = self;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *e1 = MTAVConvertToMP4(src, out, NO, ^(double p) {
+        NSString *e1 = MTAVConvertToMP4(src, out, 0, ^(double p) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 ws.transcodeProgress = p;
                 [ws refreshTranscodeHint];
@@ -879,23 +888,41 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
             ws.transcodeProgress = 0;
             ws.hintLabel.text = [NSString stringWithFormat:@"%@\n正在重编码…", e1 ?: @""];
         });
-        NSString *e2 = MTAVConvertToMP4(src, out, YES, ^(double p) {
+        NSString *e2 = MTAVConvertToMP4(src, out, 1, ^(double p) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 ws.transcodeProgress = p;
                 [ws refreshTranscodeHint];
             });
         });
         if (!e2) {
-            MTAVLog(@"重编码成功：%@", out);
+            MTAVLog(@"硬件重编码成功：%@", out);
             dispatch_async(dispatch_get_main_queue(), ^{ [ws finishTranscodeWithPath:out]; });
             return;
         }
-        MTAVLog(@"重编码失败：%@", e2);
+        MTAVLog(@"硬件重编码失败：%@，改用软件编码", e2);
+        [[NSFileManager defaultManager] removeItemAtPath:out error:NULL];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ws.transcodeStepName = @"软件编码 MPEG-4";
+            ws.transcodeProgress = 0;
+            ws.hintLabel.text = @"正在用软件编码…";
+        });
+        NSString *e3 = MTAVConvertToMP4(src, out, 2, ^(double p) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                ws.transcodeProgress = p;
+                [ws refreshTranscodeHint];
+            });
+        });
+        if (!e3) {
+            MTAVLog(@"软件编码成功：%@", out);
+            dispatch_async(dispatch_get_main_queue(), ^{ [ws finishTranscodeWithPath:out]; });
+            return;
+        }
+        MTAVLog(@"软件编码失败：%@", e3);
         dispatch_async(dispatch_get_main_queue(), ^{
             ws.transcoding = NO;
             [ws.transcodeTimer invalidate];
             ws.transcodeTimer = nil;
-            [ws showError:[NSString stringWithFormat:@"这个文件转不了：\n%@", e2 ?: @"未知错误"]];
+            [ws showError:[NSString stringWithFormat:@"这个文件转不了：\n%@", e3 ?: e2 ?: @"未知错误"]];
         });
     });
 
@@ -1354,15 +1381,16 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
     MTAVLog(@"进程内预设开始：%@ → %@（%d）", self.path, out, p.inproc);
 
     NSString *src = [self.path copy];
-    BOOL encode = (p.inproc == 2);
+    int mode = (p.inproc == 2) ? 1 : 0;
     __weak typeof(self) ws = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *e = MTAVConvertToMP4(src, out, encode, ^(double pr) {
+        NSString *e = MTAVConvertToMP4(src, out, mode, ^(double pr) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [ws.bar setProgress:(float)pr animated:YES];
                 ws.statusLabel.text = [NSString stringWithFormat:@"%d%%  %@", (int)(pr * 100), p.title];
             });
         });
+        if (e && mode == 1) e = MTAVConvertToMP4(src, out, 2, nil);
         dispatch_async(dispatch_get_main_queue(), ^{
             ws.failDetail = e;
             [ws finishWithStatus:e ? -1 : 0];

@@ -14,6 +14,14 @@
 
 typedef void (^MTAVProgressBlock)(double p);
 
+void MTAVLogf(NSString *fmt, ...);
+static char gMTErr[256];
+static void mt_seterr(const char *what, int code) {
+    char buf[128] = {0};
+    av_strerror(code, buf, sizeof(buf));
+    snprintf(gMTErr, sizeof(gMTErr), "%s（%s %d）", what, buf, code);
+}
+
 static int mt_video_copyable(enum AVCodecID id) {
     switch (id) {
         case AV_CODEC_ID_H264:
@@ -88,7 +96,7 @@ static int mt_enc_video_frame(MTRW *w, AVFrame *f) {
         w->sws = sws_getContext(f->width, f->height, (enum AVPixelFormat)f->format,
                                 w->venc->width, w->venc->height, w->venc->pix_fmt,
                                 SWS_BILINEAR, NULL, NULL, NULL);
-        if (!w->sws) return -1;
+        if (!w->sws) { mt_seterr("sws_getContext", 0); return -1; }
     }
     if (!w->vfrm) {
         w->vfrm = av_frame_alloc();
@@ -97,11 +105,12 @@ static int mt_enc_video_frame(MTRW *w, AVFrame *f) {
         w->vfrm->height = w->venc->height;
         if (av_frame_get_buffer(w->vfrm, 32) < 0) return -1;
     }
-    if (av_frame_make_writable(w->vfrm) < 0) return -1;
+    if (av_frame_make_writable(w->vfrm) < 0) { mt_seterr("av_frame_make_writable", 0); return -1; }
     sws_scale(w->sws, (const uint8_t * const *)f->data, f->linesize, 0, f->height,
               w->vfrm->data, w->vfrm->linesize);
     w->vfrm->pts = w->vframes++;
-    if (avcodec_send_frame(w->venc, w->vfrm) < 0) return -1;
+    int sr = avcodec_send_frame(w->venc, w->vfrm);
+    if (sr < 0) { mt_seterr("avcodec_send_frame", sr); return -1; }
     AVPacket *op = av_packet_alloc();
     while (avcodec_receive_packet(w->venc, op) == 0) {
         mt_write(w, op, w->venc->time_base, w->vout);
@@ -154,7 +163,8 @@ static int mt_enc_audio_frame(MTRW *w, AVFrame *af) {
 }
 
 // 返回 nil 表示成功，否则为中文错误说明
-NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, BOOL allowEncode, MTAVProgressBlock prog) {
+// mode: 0 = 只换封装；1 = 硬件重编码；2 = 软件重编码
+NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVProgressBlock prog) {
     static BOOL inited = NO;
     if (!inited) { av_log_set_level(AV_LOG_ERROR); inited = YES; }
 
@@ -173,7 +183,7 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, BOOL allowEncode
     if (vs < 0 && as < 0) { err = @"文件里没有音视频流"; goto done; }
 
     w.vcopy = (vs >= 0) && mt_video_copyable(w.ic->streams[vs]->codecpar->codec_id);
-    if (vs >= 0 && !w.vcopy && !allowEncode) {
+    if (vs >= 0 && !w.vcopy && mode == 0) {
         err = [NSString stringWithFormat:@"视频是 %s，MP4 装不下，需要重编码",
                avcodec_get_name(w.ic->streams[vs]->codecpar->codec_id)];
         goto done;
@@ -216,20 +226,29 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, BOOL allowEncode
             w.vdec->pkt_timebase = w.vin->time_base;
             if (avcodec_open2(w.vdec, dcodec, NULL) < 0) { err = @"视频解码器打不开"; goto done; }
 
-            const AVCodec *ecodec = avcodec_find_encoder_by_name("h264_videotoolbox");
-            if (!ecodec) ecodec = avcodec_find_encoder(AV_CODEC_ID_H264);
-            if (!ecodec) { err = @"设备上没有 H.264 编码器"; goto done; }
+            const AVCodec *ecodec = nil;
+            // 老式调色板/小尺寸素材：VideoToolbox 常直接拒帧，优先用软编
+            BOOL palish = (w.vin->codecpar->format == AV_PIX_FMT_PAL8) ||
+                          (w.vin->codecpar->codec_id == AV_CODEC_ID_MSRLE) ||
+                          (w.vin->codecpar->codec_id == AV_CODEC_ID_MSVIDEO1) ||
+                          (w.vin->codecpar->codec_id == AV_CODEC_ID_GIF);
+            if (mode == 2 || palish) ecodec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
+            if (!ecodec && mode == 1) ecodec = avcodec_find_encoder_by_name("h264_videotoolbox");
+            if (!ecodec) ecodec = avcodec_find_encoder_by_name("h264_videotoolbox");
+            if (!ecodec) ecodec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
+            if (!ecodec) { err = @"设备上没有可用编码器"; goto done; }
+            MTAVLogf(@"编码器：%s", ecodec->name);
             w.venc = avcodec_alloc_context3(ecodec);
             AVRational fr = av_guess_frame_rate(w.ic, w.vin, NULL);
             if (fr.num <= 0 || fr.den <= 0) fr = (AVRational){30, 1};
             w.venc->width = w.vin->codecpar->width & ~1;
             w.venc->height = w.vin->codecpar->height & ~1;
             if (w.venc->width <= 0 || w.venc->height <= 0) { err = @"视频分辨率异常"; goto done; }
-            w.venc->pix_fmt = AV_PIX_FMT_NV12;
+            w.venc->pix_fmt = AV_PIX_FMT_YUV420P;
             if (ecodec->pix_fmts) {
                 BOOL ok = NO;
                 for (int i = 0; ecodec->pix_fmts[i] != AV_PIX_FMT_NONE; i++)
-                    if (ecodec->pix_fmts[i] == AV_PIX_FMT_NV12) { ok = YES; break; }
+                    if (ecodec->pix_fmts[i] == AV_PIX_FMT_YUV420P) { ok = YES; break; }
                 if (!ok) w.venc->pix_fmt = ecodec->pix_fmts[0];
             }
             w.venc->time_base = (AVRational){fr.den, fr.num};
@@ -239,7 +258,12 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, BOOL allowEncode
             w.venc->max_b_frames = 0;
             av_opt_set(w.venc->priv_data, "realtime", "1", 0);
             av_opt_set(w.venc->priv_data, "allow_sw", "1", 0);
-            if (avcodec_open2(w.venc, ecodec, NULL) < 0) { err = @"H.264 编码器初始化失败"; goto done; }
+            int oerr = avcodec_open2(w.venc, ecodec, NULL);
+            if (oerr < 0) {
+                mt_seterr("avcodec_open2", oerr);
+                err = [NSString stringWithFormat:@"编码器 %s 打不开（%s）", ecodec->name, gMTErr];
+                goto done;
+            }
             w.vout->time_base = w.venc->time_base;
             avcodec_parameters_from_context(w.vout->codecpar, w.venc);
         } else {
@@ -333,7 +357,10 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, BOOL allowEncode
             } else if (w.vdec) {
                 if (avcodec_send_packet(w.vdec, w.pkt) >= 0) {
                     while (avcodec_receive_frame(w.vdec, w.frm) == 0) {
-                        if (mt_enc_video_frame(&w, w.frm) < 0) { err = @"编码视频帧失败"; }
+                        if (mt_enc_video_frame(&w, w.frm) < 0) {
+                            err = [NSString stringWithFormat:@"编码视频帧失败（%s）",
+                                   gMTErr[0] ? gMTErr : "未知"];
+                        }
                     }
                 }
             }
