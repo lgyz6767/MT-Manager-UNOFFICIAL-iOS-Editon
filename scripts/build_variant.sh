@@ -12,7 +12,7 @@
 # 环境变量：THEOS（必填）、SDK、IOS_MIN、LDI、OUTDIR
 set -euo pipefail
 
-VARIANT="${1:?用法: $0 <rootless|roothide|rootful|trollstore|wq|sandbox>}"
+VARIANT="${1:?用法: $0 <rootless|roothide|rootful|trollstore|wq|hotdog|sandbox|darksword>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -56,6 +56,7 @@ case "$VARIANT" in
   wq)          ARCH=arm64;  SCHEME=rootless; JB=wq;          FORM=ipa ;;
   hotdog)      ARCH=arm64;  SCHEME=rootless; JB=hotdog;      FORM=ipa ;;
   sandbox)     ARCH=arm64;  SCHEME=rootless; JB=sandbox;     FORM=ipa ;;
+  darksword)   ARCH=arm64;  SCHEME=rootless; JB=darksword;   FORM=deb;  DEBARCH=iphoneos-arm64;  DEST=var/jb/Applications ;;
   *) echo "未知变体: $VARIANT" >&2; exit 1 ;;
 esac
 
@@ -159,7 +160,7 @@ if [ "$FORM" = "deb" ]; then
   STAGE="/tmp/stage_${VARIANT}"
   stage_app "$STAGE" "/tmp/MTFile_${VARIANT}"
 
-  if [ "$VARIANT" = "rootless" ] || [ "$VARIANT" = "roothide" ]; then
+  if [ "$VARIANT" = "rootless" ] || [ "$VARIANT" = "roothide" ] || [ "$VARIANT" = "darksword" ]; then
     build_helpers "$VARIANT"
   fi
 
@@ -182,7 +183,7 @@ CTL
 
   if [ -f "/tmp/mtroothelper_${VARIANT}" ]; then
     case "$VARIANT" in
-      rootless) BINPREFIX="/var/jb" ;;
+      rootless|darksword) BINPREFIX="/var/jb" ;;
       roothide) BINPREFIX="" ;;
     esac
     mkdir -p "$PKGDIR$BINPREFIX/usr/bin" "$PKGDIR$BINPREFIX/usr/libexec" \
