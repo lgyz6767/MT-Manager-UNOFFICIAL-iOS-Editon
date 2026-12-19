@@ -57,7 +57,7 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
         self.backgroundColor = [UIColor clearColor];
-        self.userInteractionEnabled = NO;   // 触摸交给原生 UISwitch
+        self.userInteractionEnabled = YES;  // 自己接管触摸（见 MTM3SwitchView+MTM3Tap）
         self.opaque = NO;
     }
     return self;
@@ -94,6 +94,43 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
     [(_on ? thumbOn : thumbOff) setFill];
     [thumb fill];
 }
+@end
+
+#pragma mark - M3 开关触摸接管（直接挂在可见的 M3 开关上）
+
+// 扩展管理页的开关是表格 cell 的 accessoryView，外面还会被美化插件换层，
+// 「在开关旁边盖一个透明层」这种办法在这些场景里会失效（层被 cell 布局顶到下面 / 位置错过）。
+// 这里改成：M3 开关自身吃触摸，点哪都是它，不依赖任何兄弟视图。
+typedef void (^MTM3SwitchTapBlock)(void);
+
+@interface MTM3SwitchView (MTM3Tap)
+@property (nonatomic, copy) MTM3SwitchTapBlock mtm3Tap;
+@end
+
+@implementation MTM3SwitchView (MTM3Tap)
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.hidden && self.alpha > 0.05 && self.userInteractionEnabled &&
+        CGRectContainsPoint(self.bounds, point)) {
+        return self;
+    }
+    return [super hitTest:point withEvent:event];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    UITouch *t = touches.anyObject;
+    CGPoint p = [t locationInView:self];
+    if (self.mtm3Tap && CGRectContainsPoint(self.bounds, p)) {
+        self.mtm3Tap();
+        return;
+    }
+    [super touchesEnded:touches withEvent:event];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesCancelled:touches withEvent:event];
+}
+
 @end
 
 #pragma mark - 调试日志（排障用，普通使用不产生内容）
@@ -612,17 +649,19 @@ static void MTM3HideNative(UISwitch *sw, BOOL hide) {
     ov.dimmed = !self.enabled;
     MTM3HideNative(self, YES);
 
-    MTM3SwitchTapCover *cover = objc_getAssociatedObject(self, &kMTM3CoverKey);
-    if (!cover) {
-        cover = [[MTM3SwitchTapCover alloc] initWithFrame:self.frame];
-        cover.owner = self;
-        objc_setAssociatedObject(self, &kMTM3CoverKey, cover, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [self.superview insertSubview:cover aboveSubview:self];
-    }
-    cover.hidden = NO;
-    cover.alpha = self.enabled ? 1.0 : 0.0;
-    if (!CGRectEqualToRect(cover.frame, self.frame)) cover.frame = self.frame;
-    if ([self.superview.subviews lastObject] != cover) [self.superview bringSubviewToFront:cover];   // 压过美化插件的图层
+    // 点击回调直接绑在自绘开关上；原生开关没被藏干净时点它自己也能切，两条路都通
+    __weak UISwitch *weakSw = self;
+    ov.mtm3Tap = ^{
+        UISwitch *sw = weakSw;
+        if (!sw || !sw.enabled || sw.hidden || sw.alpha < 0.05) return;
+        BOOL v = !sw.isOn;
+        [sw setOn:v animated:YES];
+        [sw sendActionsForControlEvents:UIControlEventValueChanged];
+    };
+    // 老版本留在视图层级里的盖层清掉，避免挡住别的东西
+    UIView *cover = objc_getAssociatedObject(self, &kMTM3CoverKey);
+    if (cover) { [cover removeFromSuperview]; objc_setAssociatedObject(self, &kMTM3CoverKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    if ([self.superview.subviews lastObject] != ov) [self.superview bringSubviewToFront:ov];   // 压过美化插件的图层
 }
 
 - (void)mtm3_layoutSubviews {

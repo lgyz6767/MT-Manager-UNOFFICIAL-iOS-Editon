@@ -310,6 +310,8 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
     if ([[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDir] && !isDir) {
         path = [path stringByDeletingLastPathComponent];
     }
+    NSString *select = n.userInfo[@"select"];
+    if (![select isKindOfClass:[NSString class]]) select = nil;
     [self dismissViewControllerAnimated:NO completion:^{
         MTFilePaneView *pane = self.primaryPane;
         if (![pane.currentDirectory isEqualToString:path]) {
@@ -317,6 +319,11 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
             pane.currentDirectory = path;
             pane.enterAnimated = YES;
             [pane reloadData];
+        }
+        if (select.length) {
+            // 分享进来的文件：定位到目录后再把它标绿，方便一眼找到
+            [pane markNewFileAndReload:select];
+            [self toast:[NSString stringWithFormat:@"已定位 %@", [select lastPathComponent]]];
         }
         [self updateTopBar];
     }];

@@ -126,6 +126,9 @@ static void MLog(NSString *fmt, ...) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [self showExtSafetyAlertIfNeeded];
         });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self handlePendingShare];
+        });
     } @catch (NSException *e) {
         BootLog([NSString stringWithFormat:@"启动异常: %@ | %@", e.name, e.reason]);
         @throw e;
@@ -250,6 +253,41 @@ static BOOL MTFilzaTakeoverEnabled(void) {
     return NO;
 }
 
+
+#pragma mark - 分享进来的文件：直接定位源目录，不复制
+
+// 分享扩展不再往收件箱复制文件，只把「源文件路径」写进这个单子；
+// 主 app 回到前台就把当前面板跳到该文件所在目录并把它标绿。
+// 源文件读不到时（FileProvider 临时副本被系统清了）才退回收件箱提示。
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    [self handlePendingShare];
+}
+
+- (void)handlePendingShare {
+    NSString *pf = @"/var/mobile/Documents/MTFile/share_pending.plist";
+    NSArray *arr = [NSArray arrayWithContentsOfFile:pf];
+    if (![arr isKindOfClass:[NSArray class]] || !arr.count) return;
+    [[NSFileManager defaultManager] removeItemAtPath:pf error:NULL];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *found = nil;
+    for (id o in [arr reverseObjectEnumerator]) {
+        if (![o isKindOfClass:[NSString class]] || ![o length]) continue;
+        BOOL isDir = NO;
+        if ([fm fileExistsAtPath:o isDirectory:&isDir] && !isDir) { found = o; break; }
+    }
+    MLog(@"待定位分享项 %lu 个，命中: %@", (unsigned long)arr.count, found ?: @"无");
+    NSDictionary *info = nil;
+    if (found) {
+        info = @{ @"path": [found stringByDeletingLastPathComponent], @"select": found };
+    } else {
+        NSString *inbox = @"/var/mobile/Documents/MTFile/Inbox";
+        info = @{ @"path": inbox };
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"MTNavigateToPath" object:nil userInfo:info];
+    });
+}
+
 - (void)handleMTFileURL:(NSURL *)url {
     NSString *path = url.path;
     if ([url.host isEqualToString:@"import"]) {
@@ -305,6 +343,15 @@ static BOOL MTFilzaTakeoverEnabled(void) {
         }
     }
     if ([fm fileExistsAtPath:src]) {
+        // 源文件能直接读 → 不再复制一份到收件箱，直接跳到它所在目录并选中
+        MLog(@"源文件可读，直接定位: %@", src);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"MTNavigateToPath" object:nil
+                userInfo:@{ @"path": [src stringByDeletingLastPathComponent], @"select": src }];
+        });
+        return;
+    }
+    if (NO) {
         NSString *name = src.lastPathComponent;
         NSString *dest = [inbox stringByAppendingPathComponent:name];
         NSInteger k = 1;

@@ -97,14 +97,27 @@ static void SLog(NSString *fmt, ...) {
     NSDictionary *a = [fm attributesOfItemAtPath:srcPath error:nil];
     SLog(@"源文件存在 %llu 字节 → %@", [a[NSFileSize] unsignedLongLongValue], srcPath);
 
-    NSString *inbox = @"/var/mobile/Documents/MTFile/Inbox";
+    // 不复制：只登记源文件路径，主 app 回到前台后直接跳到它所在目录并选中
+    NSString *dir = @"/var/mobile/Documents/MTFile";
     NSError *err = nil;
-    if (![fm createDirectoryAtPath:inbox withIntermediateDirectories:YES attributes:nil error:&err]) {
-        SLog(@"创建 Inbox 失败: %@", err.localizedDescription ?: @"未知");
+    if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&err]) {
+        SLog(@"创建目录失败: %@", err.localizedDescription ?: @"未知");
         [results addObject:@"失败: 无写权限"];
         if (results.count >= total) [self finishWithResults:results stored:stored];
         return;
     }
+    NSString *pf = [dir stringByAppendingPathComponent:@"share_pending.plist"];
+    NSMutableArray *pending = [NSMutableArray arrayWithContentsOfFile:pf] ?: [NSMutableArray array];
+    [pending addObject:srcPath];
+    if ([pending writeToFile:pf atomically:YES]) {
+        SLog(@"已登记待定位: %@", srcPath);
+        [results addObject:@"成功"];
+        [stored addObject:srcPath];
+        if (results.count >= total) [self finishWithResults:results stored:stored];
+        return;
+    }
+    SLog(@"登记失败，回退复制进收件箱: %@", srcPath);
+    NSString *inbox = [dir stringByAppendingPathComponent:@"Inbox"];
     NSString *name = srcPath.lastPathComponent;
     NSString *dest = [inbox stringByAppendingPathComponent:name];
     NSInteger k = 1;
