@@ -219,7 +219,7 @@ static NSString *MTFFPath(void) {
 static NSString *MTFFTrace(void) { return gFFTrace ?: @""; }
 
 static NSString *MTFFVersion(void) {
-    return @"扩展 1.1.2 · ffmpeg 6.1.1（内置，静态链接）";
+    return @"扩展 1.1.3 · ffmpeg 6.1.1（内置，静态链接）";
 }
 
 #pragma mark - ffmpeg 运行封装
@@ -230,7 +230,14 @@ static void MTFFRun(NSString *exe, NSArray *args, NSString *cwd,
         if (onExit) onExit(-3);
         return;
     }
-    pid_t pid = MTExtProcessSpawn(exe, args, nil, cwd ?: @"/var/mobile", onOut, onExit);
+    // 关键：越狱环境里宿主带 DYLD_INSERT_LIBRARIES（ElleKit/libhooker 等），
+    // 子进程继承后 dyld 会尝试把 tweak 注入 ffmpeg，签到不匹配就静默秒退（几乎没有输出）。
+    NSDictionary *envFix = @{@"DYLD_INSERT_LIBRARIES": @"",
+                             @"DYLD_LIBRARY_PATH": @"",
+                             @"DYLD_FALLBACK_LIBRARY_PATH": @"",
+                             @"DYLD_FORCE_FLAT_NAMESPACE": @"",
+                             @"DYLD_PRINT_LIBRARIES": @""};
+    pid_t pid = MTExtProcessSpawn(exe, args, envFix, cwd ?: @"/var/mobile", onOut, onExit);
     if (outPid) *outPid = pid;
 }
 
@@ -717,7 +724,56 @@ static void MTFFSelfTest(NSString *exe, void (^done)(BOOL ok, NSString *msg)) {
                 if (buf.length < 4000) [buf appendString:chunk ?: @""];
             },
             ^(int status) { dispatch_async(dispatch_get_main_queue(), ^{ finish(status); }); }, NULL);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ finish(-9); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ finish(-9); });
+}
+
+// ---- 探针：分三步跑，定位到底哪一环坏掉 ----
+
+static void MTFFProbeOnce(NSString *exe, NSArray *args, NSTimeInterval secs, void (^done)(NSString *text)) {
+    __block NSMutableString *b = [NSMutableString string];
+    __block BOOL fired = NO;
+    void (^fin)(void) = ^{
+        if (fired) return;
+        fired = YES;
+        done(b.length ? [b copy] : @"（没有任何输出）");
+    };
+    MTFFRun(exe, args, @"/var/mobile", ^(NSString *c, BOOL e) {
+        if (b.length < 1500) [b appendString:c ?: @""];
+    }, ^(int st) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [b appendFormat:@"\n〔退出码 %d〕", st];
+            fin();
+        });
+    }, NULL);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(secs * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [b appendString:@"\n〔超时，进程没动静〕"];
+        fin();
+    });
+}
+
+static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
+    NSMutableString *r = [NSMutableString string];
+    __block int step = 0;
+    __block void (^next)(void);
+    void (^runOne)(NSString *, NSArray *, NSString *) = ^(NSString *exe, NSArray *args, NSString *title) {
+        [r appendFormat:@"【%d】%@\n", ++step, title];
+        MTFFProbeOnce(exe, args, 15, ^(NSString *txt) {
+            [r appendFormat:@"%@\n\n", txt];
+            if (next) next();
+        });
+    };
+    next = ^{
+        if (step == 0) { runOne(@"/bin/sh", @[@"-c", @"echo MT_SH_OK"], @"/bin/sh -c echo MT_SH_OK"); return; }
+        if (step == 1) { runOne(@"/bin/sh", @[@"-c", [NSString stringWithFormat:@"'%@' -hide_banner -version 2>&1", ff]], [NSString stringWithFormat:@"/bin/sh -c '%@ -version'", ff.lastPathComponent]); return; }
+        if (step == 2) { runOne(ff, @[@"-hide_banner", @"-version"], @"直接 exec ffmpeg -version"); return; }
+        if (step == 3) { runOne(@"/bin/ls", @[@"-l", ff], @"ls -l 可执行文件"); return; }
+        if (done) done([r copy]);
+    };
+    // 先补一条静态信息
+    NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:ff error:NULL];
+    [r appendFormat:@"路径：%@\n大小：%@  权限：%@\n\n", ff,
+     a[NSFileSize] ?: @"?", [NSString stringWithFormat:@"%o", [a[NSFilePosixPermissions] unsignedShortValue]]];
+    next();
 }
 
 - (void)beginTranscode {
@@ -747,7 +803,12 @@ static void MTFFSelfTest(NSString *exe, void (^done)(BOOL ok, NSString *msg)) {
     MTFFSelfTest(ff, ^(BOOL ok, NSString *msg) {
         if (!ok) {
             ws.transcoding = NO;
-            [ws showError:[NSString stringWithFormat:@"内置 FFmpeg 在这台设备上跑不起来：\n%@\n\n路径：%@", msg ?: @"", ff]];
+            [ws showError:[NSString stringWithFormat:@"内置 FFmpeg 在这台设备上跑不起来：\n%@\n\n正在做逐步探测…", msg ?: @""]];
+            MTFFDiagnose(ff, ^(NSString *report) {
+                UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"ffmpeg 探测结果" message:report preferredStyle:UIAlertControllerStyleAlert];
+                [ac addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+                [ws presentViewController:ac animated:YES completion:nil];
+            });
             return;
         }
         ws.hintLabel.text = [NSString stringWithFormat:@"正在分析文件…\n%@", msg ?: @""];
