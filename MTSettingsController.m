@@ -8,6 +8,7 @@
 #import "MTHaptic.h"
 #import "MTMaterialRipple.h"
 #import "MTM3Controls.h"
+#import "MTShell.h"
 #import "MTiPadCompat.h"
 #import <objc/runtime.h>
 
@@ -362,6 +363,17 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
     _shareLogSwitch.on = [MTTheme shareLogEnabled];
     [_shareLogSwitch addTarget:self action:@selector(shareLogChanged:) forControlEvents:UIControlEventValueChanged];
     [_scroll addSubview:_shareLogSwitch]; y += 40;
+
+    // 分享入口修复：越狱环境没有 pluginkit，扩展只能靠 pkd 重扫才会进分享面板
+    UIButton *fixShare = [UIButton buttonWithType:UIButtonTypeSystem];
+    fixShare.frame = CGRectMake(16, y, w - 32, 44);
+    fixShare.backgroundColor = [MTTheme cell];
+    fixShare.layer.cornerRadius = 10;
+    [fixShare setTitle:@"修复分享入口（重启 pkd + 重新注册）" forState:UIControlStateNormal];
+    [fixShare setTitleColor:[MTTheme accent] forState:UIControlStateNormal];
+    fixShare.titleLabel.font = [UIFont systemFontOfSize:14];
+    [fixShare addTarget:self action:@selector(fixShareEntryTapped) forControlEvents:UIControlEventTouchUpInside];
+    [_scroll addSubview:fixShare]; y += 56;
 
     // 接管 filza:// 链接（Filza 的越狱文件链接协议，其它 App / 网页常用它来调起文件管理器）
     [self addLabel:@"接管 filza:// 链接" frame:CGRectMake(16, y, w - 32, 20)];
@@ -897,6 +909,29 @@ static void MTSLog(NSString *fmt, ...) {
 - (void)filzaChanged:(UISwitch *)sw {
     [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"mt_handle_filza"];
     [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (void)fixShareEntryTapped {
+    [self showToast:@"正在重启 pkd 并重新注册…"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableString *report = [NSMutableString string];
+        NSString *killall = MTSystemToolPath(@"killall");
+        if (!killall) {
+            for (NSString *c in @[@"/var/jb/usr/bin/killall", @"/usr/bin/killall", @"/var/jb/usr/bin/kill"])
+                if ([[NSFileManager defaultManager] isExecutableFileAtPath:c]) { killall = c; break; }
+        }
+        NSDictionary *rk = MTShellRunAsRoot(@"killall -9 pkd 2>/dev/null || (pgrep pkd | xargs -r kill -9)", @"/", 15);
+        [report appendFormat:@"kill pkd: status=%@ %@\n", rk[@"status"], rk[@"output"] ?: @""];
+        NSString *uicache = MTSystemToolPath(@"uicache");
+        if (uicache) {
+            NSDictionary *r = MTShellRunArgvAsRoot(@[uicache, @"-a"], @"/", 40);
+            [report appendFormat:@"uicache -a: status=%@\n", r[@"status"]];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSLog(@"[MTShareFix] %@", report);
+            [self showToast:@"已重启 pkd 并重新注册，等 5 秒再看分享面板"];
+        });
+    });
 }
 
 - (void)shareLogChanged:(UISwitch *)sw {
