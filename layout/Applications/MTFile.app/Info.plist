@@ -24,6 +24,8 @@
 			<true/>
 		</dict>
 	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>CFBundleExecutable</key>
 	<string>MTFile</string>
 	<key>CFBundleIconFiles</key>
