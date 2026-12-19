@@ -108,7 +108,35 @@ stage_app() {
   cp -R layout/Applications/MTFile.app/. "$out/"
   cp "$bin" "$out/MTFile"
   chmod 755 "$out/MTFile"
-  rm -rf "$out/PlugIns"     # 分享扩展没有预编译二进制，留着会让安装器报错
+  rm -rf "$out/PlugIns"
+  build_appex "$out"
+}
+
+# 分享扩展：编不出来就不装，避免安装器报错
+build_appex() {
+  local out="$1" appex="$out/PlugIns/MTShare.appex"
+  local log="/tmp/appex_${VARIANT}.log"
+  (
+    cd "$ROOT/shareext" || exit 1
+    LD_LIBRARY_PATH=/home/user/ios-toolchain/plist/lib
+    "$CC" -fobjc-arc -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
+        -miphoneos-version-min=${IOS_MIN} -I. -c ShareViewController.m -o ShareViewController.o &&
+    "$CC" -fobjc-arc -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
+        -miphoneos-version-min=${IOS_MIN} -I. -c main.m -o main.o &&
+    "$CC" -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
+        -miphoneos-version-min=${IOS_MIN} -Wl,-platform_version,ios,${IOS_MIN},${IOS_MIN} \
+        ShareViewController.o main.o -framework UIKit -framework Foundation -framework UniformTypeIdentifiers -o MTShare
+  ) > "$log" 2>&1
+  if [ ! -f "$ROOT/shareext/MTShare" ]; then
+    echo "==> 分享扩展编译失败，本次不带（$log）"
+    return 0
+  fi
+  mkdir -p "$appex"
+  cp "$ROOT/shareext/MTShare" "$appex/MTShare"
+  cp "$ROOT/layout/Applications/MTFile.app/PlugIns/MTShare.appex/Info.plist" "$appex/Info.plist"
+  "$LDI" -S"$ROOT/shareext/ent.plist" "$appex/MTShare" || { echo "==> 分享扩展签名失败，跳过"; rm -rf "$out/PlugIns"; return 0; }
+  chmod 755 "$appex/MTShare"
+  echo "==> 分享扩展已打入: $appex"
 }
 
 # root 提权助手：rootless / roothide 的 deb 才会装

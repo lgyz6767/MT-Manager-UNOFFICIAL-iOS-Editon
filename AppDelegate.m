@@ -380,16 +380,29 @@ static BOOL MTFilzaTakeoverEnabled(void) {
 
 // 打开方式接收的文件：后台线程查找+复制进收件箱（主线程绝不阻塞，防止看门狗杀进程）
 - (void)importFileURL:(NSURL *)url {
-    MLog(@"打开方式收到: %@", url.path);
+    MLog(@"打开方式收到: %@", url.absoluteString);
+    MLog(@"  路径: %@", url.path);
+    MLog(@"  文件URL: %d 安全作用域: %d", (int)url.isFileURL, (int)[url startAccessingSecurityScopedResource]);
     NSString *src = url.path;
     if (!src.length) { MLog(@"打开方式路径为空"); return; }
     NSFileManager *fm = [NSFileManager defaultManager];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        // 能直接读源文件 → 不复制，直接定位到它本来所在的目录
+        NSString *direct = ([fm fileExistsAtPath:src] ? src : [self findSharedFileEverywhere:src.lastPathComponent]);
+        if (direct && ![direct containsString:@"/Documents/Inbox/"]) {
+            MLog(@"源文件可读，直接定位（不复制）: %@", direct);
+            NSString *parent = direct.stringByDeletingLastPathComponent;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"MTNavigateToPath" object:nil
+                    userInfo:@{ @"path": parent, @"select": direct }];
+            });
+            return;
+        }
         NSString *inbox = @"/var/mobile/Documents/MTFile/Inbox";
         if (![fm fileExistsAtPath:inbox]) {
             [fm createDirectoryAtPath:inbox withIntermediateDirectories:YES attributes:nil error:nil];
         }
-        NSString *resolved = src;
+        NSString *resolved = direct ?: src;
         if (![fm fileExistsAtPath:src]) {
             MLog(@"原路径不存在: %@，开始轻量容器扫描同名文件", src);
             NSString *found = [self findSharedFileEverywhere:src.lastPathComponent];
