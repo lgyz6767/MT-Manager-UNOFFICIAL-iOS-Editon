@@ -251,7 +251,17 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVPr
                     if (ecodec->pix_fmts[i] == AV_PIX_FMT_YUV420P) { ok = YES; break; }
                 if (!ok) w.venc->pix_fmt = ecodec->pix_fmts[0];
             }
-            w.venc->time_base = (AVRational){fr.den, fr.num};
+            // AVI 常见 time_base 是 1/1000000，MPEG-4 标准只允许 den <= 65535，
+            // 直接沿用会被 avcodec_open2 以 EINVAL(-22) 拒掉，这里统一压成 1/fps。
+            AVRational tb = av_inv_q(fr);
+            if (tb.num <= 0 || tb.den <= 0 || tb.den > 60000) {
+                int fps = (int)lrint(av_q2d(fr));
+                if (fps < 1) fps = 25;
+                if (fps > 60) fps = 60;
+                tb = (AVRational){1, fps};
+                fr = (AVRational){fps, 1};
+            }
+            w.venc->time_base = tb;
             w.venc->framerate = fr;
             w.venc->bit_rate = 6000000;
             w.venc->gop_size = 60;
@@ -261,7 +271,9 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVPr
             int oerr = avcodec_open2(w.venc, ecodec, NULL);
             if (oerr < 0) {
                 mt_seterr("avcodec_open2", oerr);
-                err = [NSString stringWithFormat:@"编码器 %s 打不开（%s）", ecodec->name, gMTErr];
+                err = [NSString stringWithFormat:@"编码器 %s 打不开，错误码 %d（%@）",
+                       ecodec->name, oerr,
+                       [NSString stringWithUTF8String:gMTErr] ?: @"未知"];
                 goto done;
             }
             w.vout->time_base = w.venc->time_base;
@@ -358,8 +370,8 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVPr
                 if (avcodec_send_packet(w.vdec, w.pkt) >= 0) {
                     while (avcodec_receive_frame(w.vdec, w.frm) == 0) {
                         if (mt_enc_video_frame(&w, w.frm) < 0) {
-                            err = [NSString stringWithFormat:@"编码视频帧失败（%s）",
-                                   gMTErr[0] ? gMTErr : "未知"];
+                            err = [NSString stringWithFormat:@"编码视频帧失败（%@）",
+                                   gMTErr[0] ? ([NSString stringWithUTF8String:gMTErr] ?: @"未知") : @"未知"];
                         }
                     }
                 }
