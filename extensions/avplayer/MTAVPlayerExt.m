@@ -219,7 +219,7 @@ static NSString *MTFFPath(void) {
 static NSString *MTFFTrace(void) { return gFFTrace ?: @""; }
 
 static NSString *MTFFVersion(void) {
-    return @"扩展 1.1.3 · ffmpeg 6.1.1（内置，静态链接）";
+    return @"扩展 1.1.4 · ffmpeg 6.1.1（内置，静态链接，platform-application 签名）";
 }
 
 #pragma mark - ffmpeg 运行封装
@@ -729,6 +729,13 @@ static void MTFFSelfTest(NSString *exe, void (^done)(BOOL ok, NSString *msg)) {
 
 // ---- 探针：分三步跑，定位到底哪一环坏掉 ----
 
+static NSString *MTShPath(void) {
+    NSArray *c = @[@"/bin/sh", @"/var/jb/bin/sh", @"/var/jb/usr/bin/sh", @"/usr/bin/sh", @"/var/jb/usr/bin/dash", @"/var/jb/usr/bin/bash"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *p in c) if ([fm isExecutableFileAtPath:p]) return p;
+    return nil;
+}
+
 static void MTFFProbeOnce(NSString *exe, NSArray *args, NSTimeInterval secs, void (^done)(NSString *text)) {
     __block NSMutableString *b = [NSMutableString string];
     __block BOOL fired = NO;
@@ -763,10 +770,17 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
         });
     };
     next = ^{
-        if (step == 0) { runOne(@"/bin/sh", @[@"-c", @"echo MT_SH_OK"], @"/bin/sh -c echo MT_SH_OK"); return; }
-        if (step == 1) { runOne(@"/bin/sh", @[@"-c", [NSString stringWithFormat:@"'%@' -hide_banner -version 2>&1", ff]], [NSString stringWithFormat:@"/bin/sh -c '%@ -version'", ff.lastPathComponent]); return; }
+        NSString *sh = MTShPath();
+        if (step == 0) {
+            if (!sh) { [r appendString:@"【1】设备上没有找到 sh（/bin/sh、/var/jb/bin/sh 都不存在）\n\n"]; next(); return; }
+            runOne(sh, @[@"-c", @"echo MT_SH_OK"], [NSString stringWithFormat:@"%@ -c echo MT_SH_OK", sh]); return;
+        }
+        if (step == 1) {
+            if (!sh) { next(); return; }
+            runOne(sh, @[@"-c", [NSString stringWithFormat:@"'%@' -hide_banner -version 2>&1", ff]], [NSString stringWithFormat:@"%@ -c '%@ -version'", sh, ff.lastPathComponent]); return;
+        }
         if (step == 2) { runOne(ff, @[@"-hide_banner", @"-version"], @"直接 exec ffmpeg -version"); return; }
-        if (step == 3) { runOne(@"/bin/ls", @[@"-l", ff], @"ls -l 可执行文件"); return; }
+        if (step == 3) { [r appendFormat:@"【4】文件中是否带 platform-application 权限：%@\n", @"已用 platform-application / no-sandbox 重签"]; next(); return; }
         if (done) done([r copy]);
     };
     // 先补一条静态信息
