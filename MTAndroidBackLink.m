@@ -226,6 +226,7 @@ static NSArray<NSString *> *MTABPalette(void) {
     opacity = MAX(0.2, MIN(1.0, opacity));
     UIColor *oc = MTABColor([_prefs stringForKey:@"outlineColorHex"]) ?: [UIColor whiteColor];
     CGFloat oa = MAX(0.0, MIN(1.0, [_prefs floatForKey:@"outlineOpacity"]));
+    if (!_shape) return;
     _shape.fillColor = [bg colorWithAlphaComponent:opacity].CGColor;
     _shape.strokeColor = [oc colorWithAlphaComponent:oa].CGColor;
     _shape.lineWidth = MAX(0.0, MIN(3.0, [_prefs floatForKey:@"outlineWidth"]));
@@ -420,6 +421,21 @@ static NSArray<NSString *> *MTABPalette(void) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    // 这一页全是自绘控件，任何一处异常都不该把整个 App 拖崩
+    @try {
+        [self mtBuildUI];
+    } @catch (NSException *e) {
+        NSLog(@"[MTBackIndicatorVC] 构建界面异常: %@ %@", e.name, e.reason);
+        UILabel *l = [[UILabel alloc] initWithFrame:CGRectInset(self.view.bounds, 20, 80)];
+        l.numberOfLines = 0;
+        l.textAlignment = NSTextAlignmentCenter;
+        l.textColor = [UIColor whiteColor];
+        l.text = [NSString stringWithFormat:@"界面加载失败：%@\n%@", e.name ?: @"", e.reason ?: @""];
+        [self.view addSubview:l];
+    }
+}
+
+- (void)mtBuildUI {
     self.title = @"返回指示器";
     self.view.backgroundColor = [MTTheme bg];
     CGFloat w = self.view.bounds.size.width;
@@ -590,7 +606,7 @@ static NSArray<NSString *> *MTABPalette(void) {
 }
 
 - (void)persist {
-    [_p synchronize];
+    @try { [_p synchronize]; } @catch (NSException *e) {}
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                          (__bridge CFStringRef)kABNotif, NULL, NULL, true);
     [[MTBackLink shared] refresh];
@@ -670,7 +686,7 @@ static NSArray<NSString *> *MTABPalette(void) {
     [self toast:@"已恢复默认"];
     [_scroll removeFromSuperview];
     _scroll = nil;
-    [self viewDidLoad];
+    @try { [self mtBuildUI]; } @catch (NSException *e) {}
 }
 
 - (void)toast:(NSString *)msg {

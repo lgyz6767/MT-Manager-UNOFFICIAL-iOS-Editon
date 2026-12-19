@@ -5,4 +5,11 @@ if [ -x /var/jb/usr/bin/uicache ]; then
 elif [ -x /usr/bin/uicache ]; then
     /usr/bin/uicache -a 2>/dev/null || /usr/bin/uicache -p /var/jb/Applications/MTFile.app 2>/dev/null
 fi
+# 分享扩展：PlugInKit 注册（不注册的话分享面板里看不到、也不会有 plist 生成）
+APPEX=/var/jb/Applications/MTFile.app/PlugIns/MTShare.appex
+if [ -d "$APPEX" ]; then
+    for c in /var/jb/usr/bin/pluginkit /usr/bin/pluginkit; do
+        if [ -x "$c" ]; then "$c" -a "$APPEX" 2>/dev/null; break; fi
+    done
+fi
 exit 0

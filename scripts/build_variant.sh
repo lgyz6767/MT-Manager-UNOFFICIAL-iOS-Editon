@@ -119,13 +119,13 @@ build_appex() {
   (
     cd "$ROOT/shareext" || exit 1
     LD_LIBRARY_PATH=/home/user/ios-toolchain/plist/lib
-    "$CC" -fobjc-arc -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
+    # 扩展必须是 bundle（入口 _NSExtensionMain），不能是普通可执行文件，否则 PlugInKit 拒绝加载
+    "$CC" -fobjc-arc -fapplication-extension -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
         -miphoneos-version-min=${IOS_MIN} -I. -c ShareViewController.m -o ShareViewController.o &&
-    "$CC" -fobjc-arc -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
-        -miphoneos-version-min=${IOS_MIN} -I. -c main.m -o main.o &&
-    "$CC" -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
+    "$CC" -bundle -target "${ARCH}-apple-ios${IOS_MIN}" -isysroot "$SDK" \
         -miphoneos-version-min=${IOS_MIN} -Wl,-platform_version,ios,${IOS_MIN},${IOS_MIN} \
-        ShareViewController.o main.o -framework UIKit -framework Foundation -framework UniformTypeIdentifiers -o MTShare
+        -Wl,-e,_NSExtensionMain \
+        ShareViewController.o -framework UIKit -framework Foundation -framework UniformTypeIdentifiers -o MTShare
   ) > "$log" 2>&1
   if [ ! -f "$ROOT/shareext/MTShare" ]; then
     echo "==> 分享扩展编译失败，本次不带（$log）"

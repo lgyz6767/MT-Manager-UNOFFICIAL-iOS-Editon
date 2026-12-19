@@ -30,6 +30,7 @@
 #import "MTIconScale.h"
 #import "MTHaptic.h"
 #import "MTAndroidBackLink.h"
+#import "MTAndroidBack.h"
 #import <sys/wait.h>
 #import <zlib.h>
 #import <unistd.h>
@@ -334,6 +335,7 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
     [super viewDidAppear:animated];
     [self syncLabSwipeGesture];
     [self installBackGesture];
+    [self installFallbackBackGesture];
     [self maybeRunLaunchTutorial];
 }
 
@@ -363,6 +365,28 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
     }
     // 内置波浪与手势已移除：只由 AndroidBack 插件负责手势与波浪，这里只接它的返回动作
     (void)self;
+}
+
+// 内置 AndroidBack 没挂上（overlay 为空）时，App 自己补一条左缘手势，保证返回永远有反应
+- (void)installFallbackBackGesture {
+    static BOOL added = NO;
+    if (added) return;
+    if (MTAndroidBackIsAttached()) return;    // 插件/内置波浪已接管，不重复挂
+    UIView *host = self.view.window ?: self.view;
+    if (!host) return;
+    UIScreenEdgePanGestureRecognizer *g =
+        [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(fallbackEdgePan:)];
+    g.edges = UIRectEdgeLeft;
+    g.maximumNumberOfTouches = 1;
+    [host addGestureRecognizer:g];
+    added = YES;
+}
+
+- (void)fallbackEdgePan:(UIScreenEdgePanGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateEnded) return;
+    CGPoint t = [g translationInView:g.view];
+    if (t.x < 40) return;
+    [self performSwipeBack];
 }
 
 - (BOOL)hasBackPanel {

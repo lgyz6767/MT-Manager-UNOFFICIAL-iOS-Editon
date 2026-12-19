@@ -1122,3 +1122,7 @@ void MTAndroidBackAttachIfNeeded(UIWindow *appWindow) {
     if (!appWindow) return;
     ABAttachToWindow(appWindow);
 }
+
+BOOL MTAndroidBackIsAttached(void) {
+    return gOverlay != nil;
+}
