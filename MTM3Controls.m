@@ -165,6 +165,30 @@ static id MTM3ActionHandler(UIAlertAction *a) {
 
 @end
 
+#pragma mark - M3 文本换行小工具
+
+// 中文 / 长文件名没有空格，默认按词换行会把内容算成一行高度、实际绘制横向溢出卡片，
+// 统一改成按字符换行并限制行数，任何超长文本都不再顶出屏幕。
+static NSDictionary *M3Attr(UIFont *font, UIColor *color) {
+    NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+    ps.lineBreakMode = NSLineBreakByCharWrapping;
+    return @{ NSFontAttributeName: font,
+              NSForegroundColorAttributeName: color ?: [UIColor blackColor],
+              NSParagraphStyleAttributeName: ps };
+}
+
+static CGFloat M3TextHeight(NSString *text, UIFont *font, CGFloat width, NSInteger maxLines) {
+    if (!text.length || width <= 0) return 0;
+    CGRect r = [text boundingRectWithSize:CGSizeMake(width, 9999)
+                                  options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine
+                               attributes:M3Attr(font, nil)
+                                  context:nil];
+    CGFloat one = ceil(font.lineHeight);
+    CGFloat h = ceil(r.size.height);
+    if (maxLines > 0 && h > one * maxLines) h = one * maxLines;
+    return MAX(h, one);
+}
+
 #pragma mark - M3 弹窗（基础对话框 / 底部操作表）
 
 @interface MTM3DialogController : UIViewController
@@ -304,22 +328,19 @@ static id MTM3ActionHandler(UIAlertAction *a) {
     CGFloat pad = 24;
     NSMutableArray *heights = [NSMutableArray array];
     CGFloat h = pad;
+    UIFont *titleFont = [UIFont systemFontOfSize:24 weight:UIFontWeightMedium];
     if (self.dlgTitle.length) {
-        CGSize s = [self.dlgTitle boundingRectWithSize:CGSizeMake(cw - pad * 2, 999)
-                                               options:NSStringDrawingUsesLineFragmentOrigin
-                                            attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:24 weight:UIFontWeightMedium]}
-                                               context:nil].size;
-        [heights addObject:@(ceil(s.height))];
-        h += ceil(s.height) + 16;
+        // 标题最多两行、尾部省略，长文件名不会把卡片撑出屏幕
+        CGFloat th = M3TextHeight(self.dlgTitle, titleFont, cw - pad * 2, 2);
+        [heights addObject:@(th)];
+        h += th + 16;
     } else {
         [heights addObject:@0];
     }
+    UIFont *msgFont = [UIFont systemFontOfSize:14];
     CGFloat msgH = 0;
     if (self.dlgMessage.length) {
-        msgH = ceil([self.dlgMessage boundingRectWithSize:CGSizeMake(cw - pad * 2, 999)
-                                                  options:NSStringDrawingUsesLineFragmentOrigin
-                                               attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:14]}
-                                                  context:nil].size.height);
+        msgH = M3TextHeight(self.dlgMessage, msgFont, cw - pad * 2, 6);
         h += msgH;
     }
     // M3 规范：按钮横排一行、右对齐（不再竖排三行，卡片过高会被键盘顶到顶栏）
@@ -335,7 +356,9 @@ static id MTM3ActionHandler(UIAlertAction *a) {
             h += 56 + (i ? 12 : 0);
         }
     }
-    h += 0;
+    // 卡片最高不超过屏幕可视区，超了裁掉
+    CGFloat maxCardH = sh - 140;
+    if (h > maxCardH) h = maxCardH;
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, cw, h)];
     card.center = CGPointMake(sw / 2.0, sh / 2.0);
     self.dlgCard = card;
@@ -348,8 +371,9 @@ static id MTM3ActionHandler(UIAlertAction *a) {
     if (self.dlgTitle.length) {
         UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, [heights[0] floatValue])];
         t.text = self.dlgTitle;
-        t.numberOfLines = 0;
-        t.font = [UIFont systemFontOfSize:24 weight:UIFontWeightMedium];
+        t.numberOfLines = 2;
+        t.lineBreakMode = NSLineBreakByTruncatingTail;
+        t.font = titleFont;
         t.textColor = titleColor;
         [card addSubview:t];
         y += [heights[0] floatValue] + 16;
@@ -357,8 +381,9 @@ static id MTM3ActionHandler(UIAlertAction *a) {
     if (msgH > 0) {
         UILabel *m = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, msgH)];
         m.text = self.dlgMessage;
-        m.numberOfLines = 0;
-        m.font = [UIFont systemFontOfSize:14];
+        m.numberOfLines = 6;
+        m.lineBreakMode = NSLineBreakByTruncatingTail;
+        m.font = msgFont;
         m.textColor = bodyColor;
         [card addSubview:m];
         y += msgH;
@@ -376,6 +401,18 @@ static id MTM3ActionHandler(UIAlertAction *a) {
             UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, 55, cw - pad * 2, 1)];
             line.backgroundColor = [[MTTheme textDim] colorWithAlphaComponent:0.5];
             [box addSubview:line];
+            // 系统 alert 的 textField 自带宽/高约束，搬进卡片后会把输入框撑得比卡片还宽，
+            // 长文本时就溢出屏幕；这里摘掉这些约束，改成纯 frame 布局并裁剪
+            tf.translatesAutoresizingMaskIntoConstraints = YES;
+            for (NSLayoutConstraint *c in [tf.constraints copy]) {
+                if (c.firstItem == tf &&
+                    (c.firstAttribute == NSLayoutAttributeWidth ||
+                     c.firstAttribute == NSLayoutAttributeHeight)) {
+                    [tf removeConstraint:c];
+                }
+            }
+            tf.clipsToBounds = YES;
+            tf.adjustsFontSizeToFitWidth = NO;
             // 原生输入框只留文字，边框/背景全部交给 M3 容器
             tf.borderStyle = UITextBorderStyleNone;
             tf.backgroundColor = [UIColor clearColor];
@@ -421,6 +458,7 @@ static id MTM3ActionHandler(UIAlertAction *a) {
             b.titleLabel.font = bf;
             b.titleLabel.adjustsFontSizeToFitWidth = YES;
             b.titleLabel.minimumScaleFactor = 0.8;
+            b.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
             [b setTitleColor:(a.style == UIAlertActionStyleDestructive ? [MTTheme danger] : actionColor)
                     forState:UIControlStateNormal];
             b.tag = i;
