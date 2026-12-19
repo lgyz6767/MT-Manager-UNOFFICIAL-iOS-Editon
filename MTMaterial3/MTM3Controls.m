@@ -1,4 +1,6 @@
 #import "MTM3Controls.h"
+#import <mach-o/dyld.h>
+#include <string.h>
 #import "MTTheme.h"
 #import "MTMaterialRipple.h"
 #import <objc/runtime.h>
@@ -602,6 +604,21 @@ static void MTM3Swizzle(Class cls, SEL orig, SEL repl) {
 @interface UISwitch (MTM3)
 @end
 
+// 开关美化插件（liquidass 等）会 swizzle UIView 的 insertSubview:/addSubview:，对我们插入的自绘层
+// 调它自己的私有方法 → 抛 unrecognized selector 把整个进程 abort 掉。所以先探一下再决定要不要插。
+static int MTM3LiquidassLoaded(void) {
+    static int cached = -1;
+    if (cached >= 0) return cached;
+    cached = 0;
+    uint32_t n = _dyld_image_count();
+    for (uint32_t i = 0; i < n; i++) {
+        const char *nm = _dyld_get_image_name(i);
+        if (nm && strstr(nm, "liquidass")) { cached = 1; break; }
+    }
+    if (!cached && NSClassFromString(@"LGLiquidAssAdapter")) cached = 1;
+    return cached;
+}
+
 static char kMTM3OverlayKey;
 static char kMTM3HiddenKey;
 static char kMTM3CoverKey;
@@ -639,9 +656,24 @@ static void MTM3HideNative(UISwitch *sw, BOOL hide) {
         return;
     }
     if (!ov) {
-        ov = [[MTM3SwitchView alloc] initWithFrame:self.frame];
-        objc_setAssociatedObject(self, &kMTM3OverlayKey, ov, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [self.superview insertSubview:ov aboveSubview:self];
+        if (MTM3LiquidassLoaded()) {
+            // 装了美化插件：不放自绘层，退回原生开关只改颜色（可点、不崩）
+            self.onTintColor = [MTTheme accent];
+            MTM3HideNative(self, NO);
+            return;
+        }
+        MTM3SwitchView *fresh = [[MTM3SwitchView alloc] initWithFrame:self.frame];
+        @try {
+            [self.superview insertSubview:fresh aboveSubview:self];
+        } @catch (NSException *e) {
+            NSLog(@"[MTM3] overlay 插入被插件拦截，回退原生开关: %@ %@", e.name, e.reason);
+            [fresh removeFromSuperview];
+            self.onTintColor = [MTTheme accent];
+            MTM3HideNative(self, NO);
+            return;
+        }
+        objc_setAssociatedObject(self, &kMTM3OverlayKey, fresh, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ov = fresh;
     }
     ov.hidden = NO;
     if (!CGRectEqualToRect(ov.frame, self.frame)) ov.frame = self.frame;   // 同一 superview 坐标系
