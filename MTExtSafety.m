@@ -180,6 +180,23 @@ void MTExtSafetyClearActive(void) {
     MTSafetySave();
 }
 
+void MTExtSafetyWatchActiveController(id vc, NSString *eid) {
+    if (!vc || !eid.length) return;
+    MTExtSafetyMarkActive(eid);
+    __weak id wvc = vc;
+    __block void (^poll)(void);
+    poll = ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIViewController *v = (UIViewController *)wvc;
+            if (!v) { MTExtSafetyClearActive(); return; }
+            BOOL visible = (v.view.window != nil) || (v.presentingViewController != nil) || (v.presentedViewController != nil);
+            if (!visible) { MTExtSafetyClearActive(); return; }
+            poll();
+        });
+    };
+    poll();
+}
+
 // ObjC 类名登记：同一进程内 dylib 各自定义同名类时，后加载的会覆盖前者，
 // 方法实现、静态变量都会串。加载前先查这张表，冲突就拒绝加载。
 NSString *MTExtSafetyClaimClasses(NSString *eid, NSArray<NSString *> *classes) {

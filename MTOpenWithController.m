@@ -2,6 +2,7 @@
 #import <objc/message.h>
 #import <sys/stat.h>
 #import "MTExtV2.h"
+#import "MTExtSafety.h"
 #import "MTFileItem.h"
 #import "MTTheme.h"
 #import "MTFileStore.h"
@@ -715,11 +716,20 @@ static NSArray<NSDictionary *> *MTThirdPartyAppsForPath(NSString *path) {
         if (hook) {
             NSString *path = _item.path;
             __weak typeof(self) ws = self;
+            NSString *hookEid = act[@"eid"];
             [self close];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 typeof(self) ss = ws; if (!ss) return;
                 @try { hook(path); } @catch (NSException *ex) {
                     [MTAlertCenter showWithTitle:@"扩展出错" message:[NSString stringWithFormat:@"%@: %@", ex.name, ex.reason ?: @""]];
+                }
+                if (hookEid.length) {
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        UIViewController *top = [UIApplication sharedApplication].keyWindow.rootViewController;
+                        while (top.presentedViewController) top = top.presentedViewController;
+                        if (top != [UIApplication sharedApplication].keyWindow.rootViewController)
+                            MTExtSafetyWatchActiveController(top, hookEid);
+                    });
                 }
             });
             return;
@@ -743,6 +753,13 @@ static NSArray<NSDictionary *> *MTThirdPartyAppsForPath(NSString *path) {
                 return;
             }
             [ws presentVC:vc];
+            NSString *edEid = [MTExtV2Store lastEditorExtensionID];
+            if (edEid.length)
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    UIViewController *top = [UIApplication sharedApplication].keyWindow.rootViewController;
+                    while (top.presentedViewController) top = top.presentedViewController;
+                    MTExtSafetyWatchActiveController(top, edEid);
+                });
         });
     } else if ([kind isEqualToString:@"thirdapp"]) {
         NSDictionary *meta = act;

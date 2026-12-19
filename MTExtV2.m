@@ -239,6 +239,7 @@ static NSString *MTClaimClassesForDylib(NSString *eid, NSString *usedPath) {
     id<MTExtV2Extension> inst = [self instanceForExtension:eid];
     if (![inst respondsToSelector:@selector(mt_makePageForItem:context:)]) return nil;
     MTExtSafetyMarkActive(eid);
+    gLastEditorEID = eid;
     @try {
         return [inst mt_makePageForItem:itemID context:ctx ?: @{}];
     } @catch (NSException *ex) {
@@ -322,7 +323,11 @@ static NSString *const kMTExtEditorOffKey = @"mt_ext_editor_off";
         if ([e[@"runtime"] isEqualToString:@"lua"])
             return [[MTLuaPageController alloc] initWithExtension:e itemID:@"editor" context:@{@"path": path ?: @""}];
         id<MTExtV2Extension> inst = [self instanceForExtension:eid];
-        if ([inst respondsToSelector:@selector(mt_makeEditorForPath:)]) return [inst mt_makeEditorForPath:path];
+        if ([inst respondsToSelector:@selector(mt_makeEditorForPath:)]) {
+            UIViewController *vc = [inst mt_makeEditorForPath:path];
+            if (vc) gLastEditorEID = eid;
+            return vc;
+        }
     }
     return nil;
 }
@@ -351,6 +356,10 @@ static NSString *const kMTExtEditorOffKey = @"mt_ext_editor_off";
     return out;
 }
 
+static NSString *gLastEditorEID = nil;
+
++ (NSString *)lastEditorExtensionID { return gLastEditorEID; }
+
 + (UIViewController *)editorForPath:(NSString *)path {
     NSString *ext = path.pathExtension.lowercaseString;
     for (NSDictionary *e in [self installed]) {
@@ -364,7 +373,7 @@ static NSString *const kMTExtEditorOffKey = @"mt_ext_editor_off";
         id<MTExtV2Extension> inst = [self instanceForExtension:e[@"id"]];
         if ([inst respondsToSelector:@selector(mt_makeEditorForPath:)]) {
             UIViewController *vc = [inst mt_makeEditorForPath:path];
-            if (vc) return vc;
+            if (vc) { gLastEditorEID = e[@"id"]; return vc; }
         }
     }
     return nil;

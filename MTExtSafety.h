@@ -24,6 +24,8 @@ FOUNDATION_EXPORT void MTExtSafetyMarkLoading(NSString *eid);
 FOUNDATION_EXPORT void MTExtSafetyClearLoading(void);
 FOUNDATION_EXPORT void MTExtSafetyMarkActive(NSString *eid);
 FOUNDATION_EXPORT void MTExtSafetyClearActive(void);
+// 打开扩展页面后调用：标记 active，并轮询到该页面消失为止再清除（崩溃时来不及清除）
+FOUNDATION_EXPORT void MTExtSafetyWatchActiveController(id vc, NSString *eid);
 
 // ObjC 类名隔离：同一个进程里两个 dylib 定义同名类会互相覆盖/方法串味。
 // 加载成功立刻登记；重名就返回占用者 id，调用方据此拒绝加载。

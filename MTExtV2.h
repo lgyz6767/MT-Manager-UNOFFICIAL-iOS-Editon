@@ -80,7 +80,9 @@ typedef id<MTExtV2Extension> (*MTExtV2Factory)(void);
 + (BOOL)isEditorEnabledForExtension:(NSString *)eid format:(NSString *)fmt;
 + (void)setEditorEnabled:(BOOL)enabled forExtension:(NSString *)eid format:(NSString *)fmt;
 + (NSArray<NSDictionary *> *)openWithItemsForPath:(NSString *)path;   // 扩展注入的打开方式条目
-+ (UIViewController *)editorForPath:(NSString *)path;     // 无扩展接管时返回 nil
++ (UIViewController *)editorForPath:(NSString *)path;
+// 最近一次由哪个扩展提供的编辑器页面（崩溃守卫用）
++ (NSString *)lastEditorExtensionID;     // 无扩展接管时返回 nil
 + (UIViewController *)editorForPath:(NSString *)path preferExtension:(NSString *)eid;
 // 注册过的编辑器（打开方式「扩展」专栏用）：{eid,title,icon,formats,cat,enabled}
 + (NSArray<NSDictionary *> *)registeredEditors;

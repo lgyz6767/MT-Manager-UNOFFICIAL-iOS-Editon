@@ -35,6 +35,7 @@
 #import <unistd.h>
 #import "MTTextViewerController.h"
 #import "MTExtV2.h"
+#import "MTExtSafety.h"
 #import "MTPreferenceLoader.h"
 #import "MTPlistViewerController.h"
 #import "MTImageViewerController.h"
@@ -3205,7 +3206,11 @@ static NSString *MTUniquePath(NSString *path) {
     nav.modalPresentationStyle = UIModalPresentationFullScreen;
     nav.navigationBar.barStyle = UIBarStyleBlack;
     nav.navigationBar.tintColor = [MTTheme accent];
-    [[self topVC] presentViewController:nav animated:YES completion:nil];
+    [[self topVC] presentViewController:nav animated:YES completion:^{
+        // 崩溃守卫：扩展编辑器在前台时标记 active，正常关掉才清除；崩了就留在文件里，下次启动自动禁用
+        NSString *eid = [MTExtV2Store lastEditorExtensionID];
+        if (eid.length) MTExtSafetyWatchActiveController(nav, eid);
+    }];
 }
 
 - (void)alert:(NSString *)title message:(NSString *)msg {

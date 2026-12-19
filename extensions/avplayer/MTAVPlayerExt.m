@@ -219,7 +219,52 @@ static NSString *MTFFPath(void) {
 static NSString *MTFFTrace(void) { return gFFTrace ?: @""; }
 
 static NSString *MTFFVersion(void) {
-    return @"扩展 1.1.4 · ffmpeg 6.1.1（内置，静态链接，platform-application 签名）";
+    return @"扩展 1.1.5 · ffmpeg 6.1.1（内置，静态链接）";
+}
+
+// ---- 日志 + 线程安全缓冲 ----
+
+static NSString *MTLogPath(void) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *d in @[@"/var/mobile/Documents/MTFile", [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"]]) {
+        if ([fm createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:NULL])
+            return [d stringByAppendingPathComponent:@"avplayer.log"];
+    }
+    return nil;
+}
+
+void MTAVLog(NSString *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    NSLog(@"[mtav] %@", msg);
+    NSString *p = MTLogPath();
+    if (!p) return;
+    NSDateFormatter *df = [NSDateFormatter new];
+    df.dateFormat = @"HH:mm:ss";
+    NSString *line = [NSString stringWithFormat:@"%@ %@\n", [df stringFromDate:[NSDate date]], msg];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    @try {
+        if ([fm fileExistsAtPath:p]) {
+            NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:p];
+            [fh seekToEndOfFile];
+            [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+            [fh closeFile];
+        } else {
+            [line writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        }
+    } @catch (__unused NSException *e) {}
+}
+
+static void MTBufAppend(NSMutableString *buf, NSString *s, NSUInteger cap) {
+    if (!s.length) return;
+    @synchronized (buf) { if (buf.length < cap) [buf appendString:s]; }
+}
+
+static NSString *MTBufText(NSMutableString *buf) {
+    NSString *t = nil;
+    @synchronized (buf) { t = [buf copy]; }
+    return t ?: @"";
 }
 
 #pragma mark - ffmpeg 运行封装
@@ -248,9 +293,10 @@ static void MTFFProbeDuration(NSString *exe, NSString *path, void (^done)(double
     void (^finish)(void) = ^{
         if (fired) return; fired = YES;
         double dur = 0;
-        NSRange r = [buf rangeOfString:@"Duration: "];
+        NSString *bufTxt = MTBufText(buf);
+        NSRange r = [bufTxt rangeOfString:@"Duration: "];
         if (r.location != NSNotFound) {
-            NSString *rest = [buf substringFromIndex:r.location + 10];
+            NSString *rest = [bufTxt substringFromIndex:r.location + 10];
             if (rest.length >= 11) {
                 NSString *t = [rest substringToIndex:11];   // HH:MM:SS.ss
                 NSArray *p = [t componentsSeparatedByString:@":"];
@@ -262,7 +308,7 @@ static void MTFFProbeDuration(NSString *exe, NSString *path, void (^done)(double
     };
     MTFFRun(exe, @[@"-hide_banner", @"-i", path], @"/var/mobile",
             ^(NSString *chunk, BOOL isStderr) {
-                if (buf.length < 20000) [buf appendString:chunk ?: @""];
+                MTBufAppend(buf, chunk, 20000);
             },
             ^(int status) { dispatch_async(dispatch_get_main_queue(), finish); }, NULL);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), finish);
@@ -713,7 +759,7 @@ static void MTFFSelfTest(NSString *exe, void (^done)(BOOL ok, NSString *msg)) {
         if (fired) return;
         fired = YES;
         sChecked = YES;
-        NSString *txt = buf ?: @"";
+        NSString *txt = MTBufText(buf);
         BOOL ok = ([txt rangeOfString:@"ffmpeg version"].location != NSNotFound);
         sOK = ok;
         sMsg = ok ? [txt componentsSeparatedByString:@"\n"].firstObject : (txt.length ? txt : @"进程没有输出");
@@ -721,7 +767,7 @@ static void MTFFSelfTest(NSString *exe, void (^done)(BOOL ok, NSString *msg)) {
     };
     MTFFRun(exe, @[@"-hide_banner", @"-version"], @"/var/mobile",
             ^(NSString *chunk, BOOL isStderr) {
-                if (buf.length < 4000) [buf appendString:chunk ?: @""];
+                MTBufAppend(buf, chunk, 4000);
             },
             ^(int status) { dispatch_async(dispatch_get_main_queue(), ^{ finish(status); }); }, NULL);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ finish(-9); });
@@ -742,10 +788,11 @@ static void MTFFProbeOnce(NSString *exe, NSArray *args, NSTimeInterval secs, voi
     void (^fin)(void) = ^{
         if (fired) return;
         fired = YES;
-        done(b.length ? [b copy] : @"（没有任何输出）");
+        NSString *t = MTBufText(b);
+        done(t.length ? t : @"（没有任何输出）");
     };
     MTFFRun(exe, args, @"/var/mobile", ^(NSString *c, BOOL e) {
-        if (b.length < 1500) [b appendString:c ?: @""];
+        MTBufAppend(b, c, 1500);
     }, ^(int st) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [b appendFormat:@"\n〔退出码 %d〕", st];
@@ -753,7 +800,7 @@ static void MTFFProbeOnce(NSString *exe, NSArray *args, NSTimeInterval secs, voi
         });
     }, NULL);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(secs * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [b appendString:@"\n〔超时，进程没动静〕"];
+        MTBufAppend(b, @"\n〔超时，进程没动静〕", 2000);
         fin();
     });
 }
@@ -809,6 +856,7 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
         return;
     }
 
+    MTAVLog(@"开始转码：%@  ffmpeg=%@", self.path, ff);
     self.transcodeStart = [NSDate timeIntervalSinceReferenceDate];
     self.stepStartedAt = self.transcodeStart;
     self.hintLabel.text = @"正在检查内置 FFmpeg…";
@@ -816,17 +864,25 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
 
     MTFFSelfTest(ff, ^(BOOL ok, NSString *msg) {
         if (!ok) {
+            MTAVLog(@"自检失败：%@  路径=%@", msg, ff);
             ws.transcoding = NO;
-            [ws showError:[NSString stringWithFormat:@"内置 FFmpeg 在这台设备上跑不起来：\n%@\n\n正在做逐步探测…", msg ?: @""]];
+            [ws showError:[NSString stringWithFormat:@"内置 FFmpeg 跑不起来：\n%@", msg ?: @""]];
             MTFFDiagnose(ff, ^(NSString *report) {
-                UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"ffmpeg 探测结果" message:report preferredStyle:UIAlertControllerStyleAlert];
-                [ac addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
-                [ws presentViewController:ac animated:YES completion:nil];
+                MTAVLog(@"探测报告：\n%@", report);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    UIViewController *top = ws;
+                    while (top.presentedViewController && !top.presentedViewController.isBeingDismissed)
+                        top = top.presentedViewController;
+                    NSString *shortTxt = report.length > 700 ? [[report substringToIndex:700] stringByAppendingString:@"…"] : report;
+                    [ws showError:[NSString stringWithFormat:@"%@\n\n（完整记录已写入 MTFile 里的 avplayer.log）", shortTxt]];
+                });
             });
             return;
         }
+        MTAVLog(@"自检通过：%@", msg);
         ws.hintLabel.text = [NSString stringWithFormat:@"正在分析文件…\n%@", msg ?: @""];
         MTFFProbeDuration(ff, ws.path, ^(double dur) {
+            MTAVLog(@"探测时长：%.1f 秒", dur);
             ws.transcodeDuration = dur;
             [ws transcodeStep:0 ff:ff];
         });
@@ -915,12 +971,13 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
     __block NSMutableString *lineBuf = [NSMutableString string];
     __block NSMutableString *errBuf = [NSMutableString string];
 
+    MTAVLog(@"第 %ld 档：%@", (long)step, [args componentsJoinedByString:@" "]);
     MTFFRun(ff, args, NSTemporaryDirectory(), ^(NSString *chunk, BOOL isStderr) {
         if (!chunk.length) return;
         ws.stepOutputSeen = YES;
         if (isStderr) {
-            if (errBuf.length < 3000) [errBuf appendString:chunk];
-            NSArray *ls = [errBuf componentsSeparatedByString:@"\n"];
+            MTBufAppend(errBuf, chunk, 3000);
+            NSArray *ls = [MTBufText(errBuf) componentsSeparatedByString:@"\n"];
             NSString *last = @"";
             for (NSString *l in ls) if ([l stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length) last = l;
             if (last.length) {
@@ -932,9 +989,11 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
             }
             return;
         }
-        [lineBuf appendString:chunk];
-        NSArray *lines = [lineBuf componentsSeparatedByString:@"\n"];
-        if (lines.count > 1) [lineBuf setString:lines.lastObject];
+        @synchronized (lineBuf) {
+            [lineBuf appendString:chunk];
+        }
+        NSArray *lines = [MTBufText(lineBuf) componentsSeparatedByString:@"\n"];
+        if (lines.count > 1) { @synchronized (lineBuf) { [lineBuf setString:lines.lastObject]; } }
         for (NSUInteger i = 0; i + 1 < lines.count; i++) {
             NSString *ln = lines[i];
             double sec = -1;
@@ -950,11 +1009,12 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
             if (!ws.transcoding) return;
             NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath:out error:NULL];
             long long size = [a[NSFileSize] longLongValue];
+            MTAVLog(@"第 %ld 档退出：status=%d 产物=%lld 字节", (long)step, status, size);
             if (size > 1024) {
                 [ws finishTranscodeWithPath:out];
                 return;
             }
-            NSString *tail = [errBuf copy];
+            NSString *tail = MTBufText(errBuf);
             [[NSFileManager defaultManager] removeItemAtPath:out error:NULL];
             if (step < 2) {
                 ws.transcodeLastErr = [NSString stringWithFormat:@"上一档失败（%d），换下一档…", status];
@@ -1216,10 +1276,12 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
             if (errBuf.length < 3000) [errBuf appendString:chunk];
             return;
         }
-        [lineBuf appendString:chunk];
+        @synchronized (lineBuf) {
+            [lineBuf appendString:chunk];
+        }
         // 按行取 out_time_ms / out_time_us
-        NSArray *lines = [lineBuf componentsSeparatedByString:@"\n"];
-        if (lines.count > 1) [lineBuf setString:lines.lastObject];
+        NSArray *lines = [MTBufText(lineBuf) componentsSeparatedByString:@"\n"];
+        if (lines.count > 1) { @synchronized (lineBuf) { [lineBuf setString:lines.lastObject]; } }
         for (NSUInteger i = 0; i + 1 < lines.count; i++) {
             NSString *ln = lines[i];
             double sec = -1;
@@ -1475,8 +1537,14 @@ static void MTPresentModal(UIViewController *vc, NSString *title) {
 
 - (UIViewController *)mt_makeEditorForPath:(NSString *)path {
     if (!path.length) return nil;
-    // 宿主 presentEditor: 自己会套一层 UINavigationController，这里只返回播放页
-    return [[MTAVPlayerViewController alloc] initWithPath:path];
+    MTAVLog(@"打开编辑器：%@", path);
+    @try {
+        // 宿主 presentEditor: 自己会套一层 UINavigationController，这里只返回播放页
+        return [[MTAVPlayerViewController alloc] initWithPath:path];
+    } @catch (NSException *ex) {
+        MTAVLog(@"创建播放页异常：%@ %@", ex.name, ex.reason);
+        return nil;
+    }
 }
 
 - (NSArray<NSDictionary *> *)mt_openWithItemsForPath:(NSString *)path {
@@ -1489,7 +1557,10 @@ static void MTPresentModal(UIViewController *vc, NSString *title) {
            @"cat": @"video",
            @"desc": @"内置 FFmpeg 解码，冷门格式也能播",
            @"handler": ^(NSString *pp) {
-               MTPresentModal([[MTAVPlayerViewController alloc] initWithPath:pp ?: p], @"播放");
+               MTAVLog(@"打开方式→播放：%@", pp ?: p);
+               @try {
+                   MTPresentModal([[MTAVPlayerViewController alloc] initWithPath:pp ?: p], @"播放");
+               } @catch (NSException *ex) { MTAVLog(@"播放页异常：%@ %@", ex.name, ex.reason); }
            } },
         @{ @"title": @"格式转换",
            @"sym": @"arrow.triangle.2.circlepath",
