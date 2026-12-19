@@ -108,17 +108,33 @@ static NSSet *MTHandledExts(void) {
 
 #pragma mark - 内置 ffmpeg
 
-// 扩展自己的目录（dylib 所在目录）
-static NSString *MTSelfDir(void) {
-    static NSString *dir = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        Dl_info info;
-        if (dladdr((void *)&MTSelfDir, &info) && info.dli_fname) {
-            dir = [@(info.dli_fname) stringByDeletingLastPathComponent];
+// ---- 定位自己 + 内置 ffmpeg ----
+
+static NSMutableString *gFFTrace = nil;   // 查找过程，出错时直接给用户看
+
+// 候选目录：dylib 所在目录 + 宿主扩展根目录下每个已装扩展目录
+static NSArray<NSString *> *MTCandidateDirs(void) {
+    NSMutableArray *dirs = [NSMutableArray array];
+    Dl_info info;
+    if (dladdr((void *)&MTCandidateDirs, &info) && info.dli_fname) {
+        NSString *d = [@(info.dli_fname) stringByDeletingLastPathComponent];
+        if (d.length && ![dirs containsObject:d]) [dirs addObject:d];
+    }
+    Class store = NSClassFromString(@"MTExtV2Store");
+    SEL rs = NSSelectorFromString(@"rootPath");
+    if (store && [store respondsToSelector:rs]) {
+        NSString *root = ((NSString *(*)(id, SEL))[store methodForSelector:rs])(store, rs);
+        if (root.length) {
+            NSFileManager *fm = [NSFileManager defaultManager];
+            for (NSString *sub in [fm contentsOfDirectoryAtPath:root error:NULL] ?: @[]) {
+                NSString *p = [root stringByAppendingPathComponent:sub];
+                BOOL isDir = NO;
+                if ([fm fileExistsAtPath:p isDirectory:&isDir] && isDir && ![dirs containsObject:p])
+                    [dirs addObject:p];
+            }
         }
-    });
-    return dir;
+    }
+    return dirs;
 }
 
 static NSString *MTFindSystemFFmpeg(void) {
@@ -128,41 +144,82 @@ static NSString *MTFindSystemFFmpeg(void) {
     return nil;
 }
 
-// 把包里的 bin/ffmpeg 释放到可执行目录；找不到内置的就退回系统 ffmpeg
+// 把包里 bin/ffmpeg 释放到可执行目录；找不到内置的才退回系统 ffmpeg
 static NSString *MTFFPath(void) {
     static NSString *cached = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSString *bundled = MTSelfDir() ? [MTSelfDir() stringByAppendingPathComponent:@"bin/ffmpeg"] : nil;
-        NSDictionary *ba = bundled ? [fm attributesOfItemAtPath:bundled error:NULL] : nil;
-        if (ba) {
-            long long bsize = [ba[NSFileSize] longLongValue];
-            NSArray *dirs = @[@"/var/mobile/Library/MTFileExtTools",
-                              [NSTemporaryDirectory() stringByAppendingPathComponent:@"mtexttools"]];
-            for (NSString *dir in dirs) {
-                [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
-                NSString *dst = [dir stringByAppendingPathComponent:@"ffmpeg"];
-                NSDictionary *da = [fm attributesOfItemAtPath:dst error:NULL];
-                if (!da || [da[NSFileSize] longLongValue] != bsize) {
-                    [fm removeItemAtPath:dst error:NULL];
-                    if (![fm copyItemAtPath:bundled toPath:dst error:NULL]) continue;
+    static BOOL tried = NO;
+    if (tried) return cached;
+    tried = YES;
+
+    NSMutableString *trace = [NSMutableString string];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *bundled = nil;
+    long long bsize = 0;
+
+    for (NSString *dir in MTCandidateDirs()) {
+        NSArray *rels = @[@"bin/ffmpeg", @"ffmpeg"];
+        BOOL hit = NO;
+        for (NSString *rel in rels) {
+            NSString *p = [dir stringByAppendingPathComponent:rel];
+            NSDictionary *a = [fm attributesOfItemAtPath:p error:NULL];
+            if (!a) { [trace appendFormat:@"· %@  不存在\n", p]; continue; }
+            [trace appendFormat:@"· %@  ✔ %lld 字节\n", p, [a[NSFileSize] longLongValue]];
+            bundled = p;
+            bsize = [a[NSFileSize] longLongValue];
+            hit = YES;
+            break;
+        }
+        if (hit) break;
+    }
+
+    if (bundled) {
+        NSArray *dirs = @[@"/var/mobile/Library/MTFileExtTools",
+                          [NSTemporaryDirectory() stringByAppendingPathComponent:@"mtexttools"]];
+        for (NSString *dir in dirs) {
+            NSError *de = nil;
+            [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&de];
+            NSString *dst = [dir stringByAppendingPathComponent:@"ffmpeg"];
+            NSDictionary *da = [fm attributesOfItemAtPath:dst error:NULL];
+            NSError *ce = nil;
+            if (!da || [da[NSFileSize] longLongValue] != bsize) {
+                [fm removeItemAtPath:dst error:NULL];
+                if (![fm copyItemAtPath:bundled toPath:dst error:&ce]) {
+                    [trace appendFormat:@"· 释放到 %@ 失败：%@\n", dst, ce.localizedDescription ?: @"未知"];
+                    continue;
                 }
-                [fm setAttributes:@{NSFilePosixPermissions: @(0755)} ofItemAtPath:dst error:NULL];
-                if ([fm isExecutableFileAtPath:dst]) { cached = dst; break; }
             }
-            if (!cached && [fm isExecutableFileAtPath:bundled]) {
-                [fm setAttributes:@{NSFilePosixPermissions: @(0755)} ofItemAtPath:bundled error:NULL];
+            chmod(dst.fileSystemRepresentation, 0755);
+            [fm setAttributes:@{NSFilePosixPermissions: @(0755)} ofItemAtPath:dst error:NULL];
+            if ([fm isExecutableFileAtPath:dst]) {
+                cached = dst;
+                [trace appendFormat:@"· 已释放：%@\n", dst];
+                break;
+            }
+            [trace appendFormat:@"· %@ 不可执行\n", dst];
+        }
+        if (!cached) {
+            // 直接跑包里的（先补执行位，再判断）
+            chmod(bundled.fileSystemRepresentation, 0755);
+            [fm setAttributes:@{NSFilePosixPermissions: @(0755)} ofItemAtPath:bundled error:NULL];
+            if ([fm isExecutableFileAtPath:bundled]) {
                 cached = bundled;
+                [trace appendFormat:@"· 直接用包内：%@\n", bundled];
             }
         }
-        if (!cached) cached = MTFindSystemFFmpeg();
-    });
+    }
+
+    if (!cached) {
+        cached = MTFindSystemFFmpeg();
+        [trace appendFormat:@"· 系统 ffmpeg：%@\n", cached ?: @"没有"];
+    }
+    gFFTrace = [trace copy];
     return cached;
 }
 
+static NSString *MTFFTrace(void) { return gFFTrace ?: @""; }
+
 static NSString *MTFFVersion(void) {
-    return @"ffmpeg 6.1.1（内置）";
+    return @"扩展 1.1.2 · ffmpeg 6.1.1（内置，静态链接）";
 }
 
 #pragma mark - ffmpeg 运行封装
@@ -672,7 +729,7 @@ static void MTFFSelfTest(NSString *exe, void (^done)(BOOL ok, NSString *msg)) {
     NSString *ff = MTFFPath();
     if (!ff) {
         self.transcoding = NO;
-        [self showError:@"包里没有找到内置 ffmpeg，设备上也没有系统 ffmpeg。"];
+        [self showError:[NSString stringWithFormat:@"没有可用的 ffmpeg。\n\n查找过程：\n%@\n（装的是 1.1.x 就说明 bin/ffmpeg 没被解出来，把这段发我）", MTFFTrace()]];
         return;
     }
     if (!MTExtProcessAvailable || !MTExtProcessAvailable()) {
@@ -1044,7 +1101,7 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
 
 - (void)startWithPreset:(MTConvertPreset *)p {
     NSString *ff = MTFFPath();
-    if (!ff) { [self alert:@"找不到内置 ffmpeg"] ; return; }
+    if (!ff) { [self alert:[NSString stringWithFormat:@"找不到内置 ffmpeg\n\n%@", MTFFTrace()]]; return; }
     if (!MTExtProcessAvailable || !MTExtProcessAvailable()) {
         [self alert:[NSString stringWithFormat:@"当前宿主环境不能起子进程。\n%@",
                      MTExtProcessUnavailableReason ? (MTExtProcessUnavailableReason() ?: @"") : @""]];
@@ -1126,9 +1183,9 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
 
 - (void)runDiagnostics {
     NSString *ff = MTFFPath();
-    if (!ff) { [self alert:@"找不到内置 ffmpeg"]; return; }
+    if (!ff) { [self alert:[NSString stringWithFormat:@"找不到内置 ffmpeg\n\n%@", MTFFTrace()]]; return; }
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"路径：%@\n\n", ff];
+    [out appendFormat:@"路径：%@\n\n查找过程：\n%@\n\n", ff, MTFFTrace()];
     UITextView *tv = [[UITextView alloc] initWithFrame:CGRectZero];
     tv.editable = NO;
     tv.backgroundColor = MTColor(@"bg", [UIColor colorWithWhite:0.09 alpha:1]);
