@@ -26,6 +26,10 @@
 - (NSArray<NSDictionary *> *)mt_openWithItemsForPath:(NSString *)path;
 @end
 
+// 进程内转码（MTAVTranscode.m，静态链接 libav*）：返回 nil 表示成功
+extern NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, BOOL allowEncode,
+                                  void (^prog)(double p));
+
 typedef void (^MTExtOutBlock)(NSString *chunk, BOOL isStderr);
 typedef void (^MTExtExitBlock)(int status);
 
@@ -219,7 +223,7 @@ static NSString *MTFFPath(void) {
 static NSString *MTFFTrace(void) { return gFFTrace ?: @""; }
 
 static NSString *MTFFVersion(void) {
-    return @"扩展 1.1.5 · ffmpeg 6.1.1（内置，静态链接）";
+    return @"扩展 1.2.0 · 进程内 libav（静态链接，无子进程）";
 }
 
 // ---- 日志 + 线程安全缓冲 ----
@@ -837,7 +841,74 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
     next();
 }
 
+// 进程内转码（默认路径）：不 spawn 任何进程
 - (void)beginTranscode {
+    self.transcoding = YES;
+    [self.spinner startAnimating];
+    self.hintLabel.hidden = NO;
+    [self updateTitle];
+
+    NSString *src = [self.path copy];
+    NSString *out = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                     [NSString stringWithFormat:@"mt_av_%u.mp4", arc4random()]];
+    MTAVLog(@"进程内转码开始：%@ → %@", src, out);
+
+    self.transcodeStart = [NSDate timeIntervalSinceReferenceDate];
+    self.stepStartedAt = self.transcodeStart;
+    self.transcodeStepName = @"换封装为 MP4";
+    self.transcodeProgress = 0;
+    self.hintLabel.text = @"正在换封装…";
+    __weak typeof(self) ws = self;
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *e1 = MTAVConvertToMP4(src, out, NO, ^(double p) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                ws.transcodeProgress = p;
+                [ws refreshTranscodeHint];
+            });
+        });
+        if (!e1) {
+            MTAVLog(@"换封装成功：%@", out);
+            dispatch_async(dispatch_get_main_queue(), ^{ [ws finishTranscodeWithPath:out]; });
+            return;
+        }
+        MTAVLog(@"换封装失败：%@，改用重编码", e1);
+        [[NSFileManager defaultManager] removeItemAtPath:out error:NULL];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ws.transcodeStepName = @"重编码 H.264";
+            ws.transcodeProgress = 0;
+            ws.hintLabel.text = [NSString stringWithFormat:@"%@\n正在重编码…", e1 ?: @""];
+        });
+        NSString *e2 = MTAVConvertToMP4(src, out, YES, ^(double p) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                ws.transcodeProgress = p;
+                [ws refreshTranscodeHint];
+            });
+        });
+        if (!e2) {
+            MTAVLog(@"重编码成功：%@", out);
+            dispatch_async(dispatch_get_main_queue(), ^{ [ws finishTranscodeWithPath:out]; });
+            return;
+        }
+        MTAVLog(@"重编码失败：%@", e2);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ws.transcoding = NO;
+            [ws.transcodeTimer invalidate];
+            ws.transcodeTimer = nil;
+            [ws showError:[NSString stringWithFormat:@"这个文件转不了：\n%@", e2 ?: @"未知错误"]];
+        });
+    });
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (ws.transcodeTimer) [ws.transcodeTimer invalidate];
+        ws.transcodeTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+            [ws refreshTranscodeHint];
+        }];
+    });
+}
+
+// 旧的子进程版（保留做对照，默认不再走）
+- (void)beginTranscodeSpawnFFmpeg {
     self.transcoding = YES;
     [self.spinner startAnimating];
     self.hintLabel.hidden = NO;
@@ -910,8 +981,8 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
     if (last.length) [s appendFormat:@"\n%@", last];
     self.hintLabel.text = s;
 
-    // 看门狗：45 秒一点输出都没有，说明进程根本没跑起来（exec 被拒 / dyld 失败）
-    if (!_stepOutputSeen && el > 45 && _transcodePid > 0) {
+    // 看门狗：只针对子进程版；进程内转码不会出现"零输出"
+    if (_transcodePid > 0 && !_stepOutputSeen && el > 45) {
         self.transcoding = NO;
         [self.transcodeTimer invalidate];
         self.transcodeTimer = nil;
@@ -1078,6 +1149,8 @@ static void MTFFDiagnose(NSString *ff, void (^done)(NSString *report)) {
 @property (nonatomic, copy) NSString *sub;
 @property (nonatomic, copy) NSString *ext;
 @property (nonatomic, copy) NSArray *(^build)(NSString *in, NSString *out);
+// 0=走子进程 ffmpeg；1=进程内换封装；2=进程内重编码
+@property (nonatomic, assign) int inproc;
 @end
 
 @implementation MTConvertPreset
@@ -1103,6 +1176,9 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
     add(@"MP4 · 无损换封装", @"不重新编码，只换封装（几秒完成）", @"mp4", ^NSArray *(NSString *in, NSString *out) {
         return @[@"-i", in, @"-c", @"copy", @"-movflags", @"+faststart", @"-max_muxing_queue_size", @"2048", out];
     });
+    for (MTConvertPreset *pp in a) {
+        if ([pp.title hasPrefix:@"MP4"]) pp.inproc = [pp.title containsString:@"无损"] ? 1 : 2;
+    }
     add(@"MOV · H.264 + AAC", @"苹果生态常用容器", @"mov", ^NSArray *(NSString *in, NSString *out) {
         return @[@"-i", in, @"-c:v", @"h264_videotoolbox", @"-b:v", @"6M",
                  @"-c:a", @"aac", @"-b:a", @"192k", out];
@@ -1235,8 +1311,9 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
 }
 
 - (void)startWithPreset:(MTConvertPreset *)p {
+    if (p.inproc > 0) { [self startInprocPreset:p]; return; }
     NSString *ff = MTFFPath();
-    if (!ff) { [self alert:[NSString stringWithFormat:@"找不到内置 ffmpeg\n\n%@", MTFFTrace()]]; return; }
+    if (!ff) { [self alert:@"这个预设走的是子进程 ffmpeg，当前 1.2.0 已把转码改成进程内，只有 MP4 系列预设可用（其它预设后续补）。"]; return; }
     if (!MTExtProcessAvailable || !MTExtProcessAvailable()) {
         [self alert:[NSString stringWithFormat:@"当前宿主环境不能起子进程。\n%@",
                      MTExtProcessUnavailableReason ? (MTExtProcessUnavailableReason() ?: @"") : @""]];
@@ -1259,6 +1336,37 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
     MTFFProbeDuration(ff, self.path, ^(double dur) {
         ws.duration = dur;
         [ws runPreset:p ff:ff];
+    });
+}
+
+- (void)startInprocPreset:(MTConvertPreset *)p {
+    NSString *dir = self.path.stringByDeletingLastPathComponent ?: @"/var/mobile";
+    NSString *base = self.path.lastPathComponent.stringByDeletingPathExtension ?: @"output";
+    NSString *out = [dir stringByAppendingPathComponent:[base stringByAppendingPathExtension:p.ext]];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    int i = 2;
+    while ([fm fileExistsAtPath:out]) {
+        out = [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%d.%@", base, i++, p.ext]];
+    }
+    self.outPath = out;
+    self.cancelled = NO;
+    [self showProgressUI:p];
+    MTAVLog(@"进程内预设开始：%@ → %@（%d）", self.path, out, p.inproc);
+
+    NSString *src = [self.path copy];
+    BOOL encode = (p.inproc == 2);
+    __weak typeof(self) ws = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *e = MTAVConvertToMP4(src, out, encode, ^(double pr) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [ws.bar setProgress:(float)pr animated:YES];
+                ws.statusLabel.text = [NSString stringWithFormat:@"%d%%  %@", (int)(pr * 100), p.title];
+            });
+        });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ws.failDetail = e;
+            [ws finishWithStatus:e ? -1 : 0];
+        });
     });
 }
 
@@ -1320,7 +1428,7 @@ static NSArray<MTConvertPreset *> *MTVideoPresets(void) {
 
 - (void)runDiagnostics {
     NSString *ff = MTFFPath();
-    if (!ff) { [self alert:[NSString stringWithFormat:@"找不到内置 ffmpeg\n\n%@", MTFFTrace()]]; return; }
+    if (!ff) { [self alert:@"这个预设走的是子进程 ffmpeg，当前 1.2.0 已把转码改成进程内，只有 MP4 系列预设可用（其它预设后续补）。"]; return; }
     NSMutableString *out = [NSMutableString string];
     [out appendFormat:@"路径：%@\n\n查找过程：\n%@\n\n", ff, MTFFTrace()];
     UITextView *tv = [[UITextView alloc] initWithFrame:CGRectZero];
