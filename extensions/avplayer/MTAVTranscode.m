@@ -163,7 +163,7 @@ static int mt_enc_audio_frame(MTRW *w, AVFrame *af) {
 }
 
 // 返回 nil 表示成功，否则为中文错误说明
-// mode: 0 = 只换封装；1 = 硬件重编码；2 = 软件重编码
+// mode: 0 = 只换封装；1 = 硬件重编码；2 = 软件重编码；mode|=0x100 表示丢掉音频
 NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVProgressBlock prog) {
     static BOOL inited = NO;
     if (!inited) { av_log_set_level(AV_LOG_ERROR); inited = YES; }
@@ -190,13 +190,14 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVPr
     }
 
     // 音频是否可用：能直接搬 或 能解+编码；都不行就只出视频
-    if (as >= 0) {
+    if (as >= 0 && !(mode & 0x100)) {
         w.acopy = mt_audio_copyable(w.ic->streams[as]->codecpar->codec_id);
         if (w.acopy) {
             useAudio = YES;
         } else {
             adecCodec = avcodec_find_decoder(w.ic->streams[as]->codecpar->codec_id);
-            aencCodec = avcodec_find_encoder_by_name("aac_at");
+            aencCodec = avcodec_find_encoder_by_name("aac");
+            if (!aencCodec) aencCodec = avcodec_find_encoder_by_name("aac_at");
             if (!aencCodec) aencCodec = avcodec_find_encoder(AV_CODEC_ID_AAC);
             useAudio = (adecCodec && aencCodec);
         }
@@ -326,6 +327,13 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVPr
                 } else {
                     w.aout->time_base = w.aenc->time_base;
                     avcodec_parameters_from_context(w.aout->codecpar, w.aenc);
+                    if (w.aout->codecpar->extradata_size <= 0) {
+                        // 没有 AudioSpecificConfig，mp4 muxer 一定写不出头，宁可只出视频
+                        MTAVLogf(@"音频编码器 %s 没给 extradata，丢弃音轨", aencCodec->name);
+                        avcodec_free_context(&w.aenc);
+                        avcodec_free_context(&w.adec);
+                        w.aout = NULL;
+                    }
                 }
             }
         }
@@ -337,7 +345,22 @@ NSString *MTAVConvertToMP4(NSString *inPath, NSString *outPath, int mode, MTAVPr
     }
     AVDictionary *opts = NULL;
     av_dict_set(&opts, "movflags", "+faststart", 0);
-    if (avformat_write_header(w.oc, &opts) < 0) { av_dict_free(&opts); err = @"写 MP4 头失败"; goto done; }
+    int herr = avformat_write_header(w.oc, &opts);
+    av_dict_free(&opts);
+    if (herr < 0) {
+        mt_seterr("avformat_write_header", herr);
+        MTAVLogf(@"写头失败：音轨=%d（%s）", w.aout != NULL,
+                 w.aout ? avcodec_get_name(w.aout->codecpar->codec_id) : "无");
+        if (w.aout && !(mode & 0x100)) {
+            // 多半是音轨塞不进 mp4（标签/extradata），丢音轨再来一遍
+            MTAVLogf(@"改为只出视频重试");
+            mt_close(&w);
+            return MTAVConvertToMP4(inPath, outPath, mode | 0x100, prog);
+        }
+        err = [NSString stringWithFormat:@"写 MP4 头失败，错误码 %d（%@）", herr,
+               [NSString stringWithUTF8String:gMTErr] ?: @"未知"];
+        goto done;
+    }
     av_dict_free(&opts);
 
     w.pkt = av_packet_alloc();

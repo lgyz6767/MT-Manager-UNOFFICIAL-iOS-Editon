@@ -224,7 +224,7 @@ static NSString *MTFFPath(void) {
 static NSString *MTFFTrace(void) { return gFFTrace ?: @""; }
 
 static NSString *MTFFVersion(void) {
-    return @"扩展 1.2.2 · 进程内 libav（静态链接，无子进程）";
+    return @"扩展 1.2.3 · 进程内 libav（静态链接，无子进程）";
 }
 
 // ---- 日志 + 线程安全缓冲 ----
