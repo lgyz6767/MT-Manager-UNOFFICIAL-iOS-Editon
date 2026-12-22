@@ -36,9 +36,6 @@ jobs:
           - variant: hotdog
             arch: arm64
             artifact: ipa
-          - variant: darksword
-            arch: arm64
-            artifact: deb
 
     steps:
       - uses: actions/checkout@v4

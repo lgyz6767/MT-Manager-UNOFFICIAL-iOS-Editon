@@ -12,4 +12,15 @@ if [ -d "$APPEX" ]; then
         if [ -x "$c" ]; then "$c" -a "$APPEX" 2>/dev/null; break; fi
     done
 fi
+
+# 补 root 助手与守护进程的权限/加载（缺文件时静默跳过）
+chown 0:0 /var/jb/usr/bin/mtroothelper /usr/bin/mtroothelper 2>/dev/null
+chmod 4755 /var/jb/usr/bin/mtroothelper /usr/bin/mtroothelper 2>/dev/null
+chmod 755 /var/jb/usr/libexec/mtrootd /usr/libexec/mtrootd 2>/dev/null
+for PL in /var/jb/Library/LaunchDaemons/com.lgyz.mtfile.rootd.plist /Library/LaunchDaemons/com.lgyz.mtfile.rootd.plist; do
+    [ -f "$PL" ] || continue
+    launchctl bootout system/com.lgyz.mtfile.rootd >/dev/null 2>&1
+    launchctl bootstrap system "$PL" >/dev/null 2>&1 || launchctl load -w "$PL" >/dev/null 2>&1
+done
+
 exit 0

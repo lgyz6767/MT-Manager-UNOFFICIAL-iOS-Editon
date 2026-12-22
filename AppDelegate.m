@@ -380,41 +380,16 @@ static BOOL MTFilzaTakeoverEnabled(void) {
 
 // 打开方式接收的文件：后台线程查找+复制进收件箱（主线程绝不阻塞，防止看门狗杀进程）
 - (void)importFileURL:(NSURL *)url {
-    MLog(@"打开方式收到: %@", url.absoluteString);
-    MLog(@"  路径: %@", url.path);
-    MLog(@"  文件URL: %d 安全作用域: %d", (int)url.isFileURL, (int)[url startAccessingSecurityScopedResource]);
+    MLog(@"打开方式收到: %@", url.path);
     NSString *src = url.path;
     if (!src.length) { MLog(@"打开方式路径为空"); return; }
     NSFileManager *fm = [NSFileManager defaultManager];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        // 能直接读源文件 → 不复制，直接定位到它本来所在的目录
-        NSString *direct = ([fm fileExistsAtPath:src] ? src : [self findSharedFileEverywhere:src.lastPathComponent]);
-        if (direct && ![direct containsString:@"/Documents/Inbox/"]) {
-            MLog(@"源文件可读，直接定位（不复制）: %@", direct);
-            NSString *parent = direct.stringByDeletingLastPathComponent;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [[NSNotificationCenter defaultCenter] postNotificationName:@"MTNavigateToPath" object:nil
-                    userInfo:@{ @"path": parent, @"select": direct }];
-            });
-            return;
-        }
-        // 落到 Inbox 的副本：按同名同大小回找原始文件，找到就直接定位过去，不再用它
-        if (direct && [direct containsString:@"/Inbox/"]) {
-            NSString *orig = [self findOriginalForCopiedFile:direct];
-            if (orig) {
-                NSString *parent = orig.stringByDeletingLastPathComponent;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [[NSNotificationCenter defaultCenter] postNotificationName:@"MTNavigateToPath" object:nil
-                        userInfo:@{ @"path": parent, @"select": orig }];
-                });
-                return;
-            }
-        }
         NSString *inbox = @"/var/mobile/Documents/MTFile/Inbox";
         if (![fm fileExistsAtPath:inbox]) {
             [fm createDirectoryAtPath:inbox withIntermediateDirectories:YES attributes:nil error:nil];
         }
-        NSString *resolved = direct ?: src;
+        NSString *resolved = src;
         if (![fm fileExistsAtPath:src]) {
             MLog(@"原路径不存在: %@，开始轻量容器扫描同名文件", src);
             NSString *found = [self findSharedFileEverywhere:src.lastPathComponent];
@@ -458,44 +433,6 @@ static BOOL MTFilzaTakeoverEnabled(void) {
             [[NSNotificationCenter defaultCenter] postNotificationName:@"MTNavigateToPath" object:nil userInfo:@{@"path": target}];
         });
     });
-}
-
-// 系统把分享的文件复制进我们的 Inbox 后，按「同名 + 同大小」去各 App 容器里找原始文件，
-// 找到就跳到它的真实目录（微信/QQ/下载器下载的文件都在它们自己的容器里）
-- (NSString *)findOriginalForCopiedFile:(NSString *)copiedPath {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    if (![fm fileExistsAtPath:copiedPath]) return nil;
-    NSString *name = copiedPath.lastPathComponent;
-    NSDictionary *ca = [fm attributesOfItemAtPath:copiedPath error:nil];
-    unsigned long long size = [ca[NSFileSize] unsignedLongLongValue];
-    NSString *base = @"/var/mobile/Containers/Data/Application";
-    NSMutableArray *queue = [NSMutableArray array];
-    for (NSString *a in [fm contentsOfDirectoryAtPath:base error:nil] ?: @[]) {
-        for (NSString *sub in @[@"Documents", @"Library", @"tmp"]) {
-            [queue addObject:[[[base stringByAppendingPathComponent:a] stringByAppendingPathComponent:sub] copy]];
-        }
-    }
-    NSInteger scanned = 0;
-    while (queue.count && scanned < 60000) {
-        NSString *dir = queue.firstObject;
-        [queue removeObjectAtIndex:0];
-        NSArray *items = [fm contentsOfDirectoryAtPath:dir error:nil];
-        for (NSString *n in items ?: @[]) {
-            scanned++;
-            NSString *full = [dir stringByAppendingPathComponent:n];
-            BOOL isDir = NO;
-            if (![fm fileExistsAtPath:full isDirectory:&isDir]) continue;
-            if (isDir) { if (queue.count < 4000) [queue addObject:full]; continue; }
-            if (![n isEqualToString:name]) continue;
-            if ([full containsString:@"/Documents/Inbox/"] || [full isEqualToString:copiedPath]) continue;
-            NSDictionary *a = [fm attributesOfItemAtPath:full error:nil];
-            if ([a[NSFileSize] unsignedLongLongValue] == size) {
-                MLog(@"找到原始文件（同名同大小）: %@", full);
-                return full;
-            }
-        }
-    }
-    return nil;
 }
 
 // 轻量容器扫描同名文件：所有 app 容器的 tmp/com.lgyz.mtfile-Inbox 与 Documents/Inbox（后台线程，绝不全盘 find）

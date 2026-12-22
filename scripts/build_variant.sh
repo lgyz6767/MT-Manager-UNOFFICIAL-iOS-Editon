@@ -12,7 +12,7 @@
 # 环境变量：THEOS（必填）、SDK、IOS_MIN、LDI、OUTDIR
 set -euo pipefail
 
-VARIANT="${1:?用法: $0 <rootless|roothide|rootful|trollstore|wq|hotdog|sandbox|darksword>}"
+VARIANT="${1:?用法: $0 <rootless|roothide|rootful|trollstore|wq|hotdog|sandbox>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -56,7 +56,6 @@ case "$VARIANT" in
   wq)          ARCH=arm64;  SCHEME=rootless; JB=wq;          FORM=ipa ;;
   hotdog)      ARCH=arm64;  SCHEME=rootless; JB=hotdog;      FORM=ipa ;;
   sandbox)     ARCH=arm64;  SCHEME=rootless; JB=sandbox;     FORM=ipa ;;
-  darksword)   ARCH=arm64;  SCHEME=rootless; JB=darksword;   FORM=deb;  DEBARCH=iphoneos-arm64;  DEST=var/jb/Applications ;;
   *) echo "未知变体: $VARIANT" >&2; exit 1 ;;
 esac
 
@@ -109,8 +108,10 @@ stage_app() {
   cp -R layout/Applications/MTFile.app/. "$out/"
   cp "$bin" "$out/MTFile"
   chmod 755 "$out/MTFile"
+  # 分享扩展暂停：PlugInKit 在 rootless 下不扫描 /var/jb/Applications，
+  # appex 装上去也不会被注册，反而让分享面板出现点不动的死条目。
+  # 分享统一走「打开方式 / 拷贝到 MT 管理器」的老路（1.2.1-5 状态）。
   rm -rf "$out/PlugIns"
-  build_appex "$out"
 }
 
 # 分享扩展：编不出来就不装，避免安装器报错
@@ -160,7 +161,7 @@ if [ "$FORM" = "deb" ]; then
   STAGE="/tmp/stage_${VARIANT}"
   stage_app "$STAGE" "/tmp/MTFile_${VARIANT}"
 
-  if [ "$VARIANT" = "rootless" ] || [ "$VARIANT" = "roothide" ] || [ "$VARIANT" = "darksword" ]; then
+  if [ "$VARIANT" = "rootless" ] || [ "$VARIANT" = "roothide" ]; then
     build_helpers "$VARIANT"
   fi
 
@@ -183,7 +184,7 @@ CTL
 
   if [ -f "/tmp/mtroothelper_${VARIANT}" ]; then
     case "$VARIANT" in
-      rootless|darksword) BINPREFIX="/var/jb" ;;
+      rootless) BINPREFIX="/var/jb" ;;
       roothide) BINPREFIX="" ;;
     esac
     mkdir -p "$PKGDIR$BINPREFIX/usr/bin" "$PKGDIR$BINPREFIX/usr/libexec" \

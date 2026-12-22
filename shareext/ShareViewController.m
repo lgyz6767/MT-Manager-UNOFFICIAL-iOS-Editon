@@ -3,13 +3,6 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #endif
 
-// iOS 11+ 有这个方法，但老 SDK 头文件里没声明，这里补一份声明
-@interface NSItemProvider (MTInPlaceProvider)
-- (void)loadInPlaceFileRepresentationForTypeIdentifier:(NSString *)typeIdentifier
-                                               options:(NSDictionary *)options
-                                     completionHandler:(void (^)(NSURL *url, BOOL isInPlace, NSError *error))handler;
-@end
-
 @interface ShareViewController : UIViewController
 @end
 
@@ -68,31 +61,6 @@ static void SLog(NSString *fmt, ...) {
         for (NSItemProvider *p in it.attachments) {
             SLog(@"provider 类型: %@", [p registeredTypeIdentifiers]);
             if ([p hasItemConformingToTypeIdentifier:UTTypeFileURL.identifier]) {
-                // 优先 loadInPlaceFileRepresentation：拿到的是源文件的原始 URL（可能带安全作用域），
-                // 不会先复制一份到扩展的临时目录；系统不支持时才退回 loadItem。
-                if ([p respondsToSelector:@selector(loadInPlaceFileRepresentationForTypeIdentifier:options:completionHandler:)]) {
-                    [p loadInPlaceFileRepresentationForTypeIdentifier:UTTypeFileURL.identifier options:nil
-                                                    completionHandler:^(NSURL *url, BOOL isInPlace, NSError *err) {
-                        if (url.path.length) {
-                            SLog(@"in-place 源: %@ (isInPlace=%d)", url.path, (int)isInPlace);
-                            [url startAccessingSecurityScopedResource];
-                            [self storeFile:url results:results stored:stored total:total];
-                            return;
-                        }
-                        SLog(@"in-place 失败(%@)，退回 loadItem", err.localizedDescription ?: @"无 URL");
-                        [p loadItemForTypeIdentifier:UTTypeFileURL.identifier options:nil
-                                   completionHandler:^(id item, NSError *e2) {
-                            NSURL *src = item;
-                            if (e2 || ![src isKindOfClass:[NSURL class]]) {
-                                [results addObject:@"加载失败"];
-                                if (results.count >= total) [self finishWithResults:results stored:stored];
-                                return;
-                            }
-                            [self storeFile:src results:results stored:stored total:total];
-                        }];
-                    }];
-                    continue;
-                }
                 [p loadItemForTypeIdentifier:UTTypeFileURL.identifier options:nil
                             completionHandler:^(id item, NSError *err) {
                     NSURL *src = item;

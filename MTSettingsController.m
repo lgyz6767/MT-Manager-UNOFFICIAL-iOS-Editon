@@ -579,7 +579,103 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
     y += 40;
 
     _scroll.contentSize = CGSizeMake(w, y);
+    [self applyRowSubtitles];
+}
 
+// 安卓 MT 设置页样式：每项 = 白色标题 + 灰色解释 + 右侧开关/控件。
+// 这里对 viewDidLoad 建好的行做一次统一“加解释”整理：把蓝条/蓝标题换成白标题，
+// 在标题下面插入灰色说明，并把后续所有行整体下移，避免逐个改 40 处 y 偏移。
+- (void)applyRowSubtitles {
+    NSDictionary<NSString *, NSString *> *subs = @{
+        @"压缩包引擎": @"选择解压/预览用的引擎，自动 = libarchive 全格式，一般不用改",
+        @"主题": @"跟随系统 / MT 黑色 / 浅色 / 自定义，切换后立刻生效",
+        @"应用图标（切换后 Respring 生效）": @"原生图标或液态玻璃图标，切换后需要注销 SpringBoard 才变",
+        @"面板圆角": @"关于面板、应用详情、按钮的圆角半径",
+        @"中间分割栏宽度": @"双栏时中间那条分割栏的宽度",
+        @"副栏阴影扩散度": @"副窗口边缘阴影的扩散范围，越大越柔和",
+        @"副栏阴影深度": @"副窗口阴影的浓度与深度",
+        @"侧边栏宽度": @"左侧抽屉（侧栏）的展开宽度",
+        @"底栏分割线宽度（0=关闭，0.01 精度）": @"底栏上方那条细线的粗细，0 表示不显示",
+        @"侧边栏行高": @"侧栏每一行的高度",
+        @"侧边栏文字大小": @"侧栏文字字号，跟随全局字体另算",
+        @"底部工具栏显示文字": @"底栏图标下面是否显示文字说明",
+        @"只读文件显示锁图标": @"没有写权限的文件在列表里显示小锁",
+        @"安卓风格弹窗（应用内方形弹窗）": @"提示、确认、输入框改用应用内方形弹窗，不走系统 alert",
+        @"使用安卓 Material 3 控件": @"把开关、滑块、弹窗换成自绘的安卓 Material 3 同款",
+        @"列表字体大小": @"文件列表文字字号，改完立刻生效",
+        @"图标模式": @"SVG 实时解析，或使用包内 PNG 图片（更快但固定尺寸）",
+        @"图标大小": @"文件列表里图标显示的边长",
+        @"自适应 DPI（按屏幕宽度缩放）": @"按屏幕宽度自动换算尺寸，换设备时布局比例一致",
+        @"自定义 DPI（320 为基准）": @"手动指定缩放基准，数字越大整体越大",
+        @"文本查看器字号": @"内置文本编辑器/查看器的默认字号",
+        @"文本查看器等宽字体": @"代码、配置类文本使用等宽字体",
+        @"列表行高": @"文件列表每一行的高度",
+        @"标题/副标题左右偏移": @"文件列表里主标题与副标题的缩进",
+        @"分享日志": @"记录分享接收过程到 Documents/MTFile，排障用",
+        @"接管 filza:// 链接": @"filza:// 链接由 MTFile 直接跳到对应目录",
+        @"进入文件夹动画": @"双击进入文件夹时的过渡动画",
+        @"多选触发距离": @"手指横向拖动多远进入多选",
+        @"下拉刷新触发距离": @"列表下拉多少距离触发刷新",
+        @"菜单样式（长按 / 右上角三点）": @"长按菜单与右上角菜单的外观样式",
+        @"菜单宽度（长按 / 三点）": @"弹出菜单的最大宽度",
+        @"多选滑动方向": @"多选时滑动选择的方向（上/下）",
+        @"多选滑动动画": @"滑动多选时的选中动画",
+        @"手势调试日志": @"把手势判定过程写入日志，排查误触用",
+        @"实验：滑动副文件夹切换主文件夹": @"实验性功能，双栏时滑动副栏标题切换主栏目录",
+        @"顶栏高度": @"顶部标题栏高度",
+        @"底栏高度": @"底部工具栏高度",
+        @"顶栏文字偏移": @"顶栏路径文字的水平位置",
+        @"文字自动对齐（三条杠右侧）": @"让顶栏文字自动贴在左侧三条杠右侧",
+        @"文字手动偏移（关闭自动后生效）": @"关闭自动对齐后，手动指定文字水平偏移",
+        @"同步图标大小": @"顶栏/底栏图标大小跟随列表图标一起缩放",
+        @"顶栏/底栏图标大小": @"顶栏与底栏按钮图标的边长",
+        @"图标二次缩放": @"在上面的基础上再乘一个缩放系数",
+        @"长按振动大小": @"长按菜单触发时的振动强度，0 关闭",
+        @"语言": @"界面语言，默认跟随系统",
+    };
+
+    CGFloat w = self.view.bounds.size.width;
+    NSMutableArray<UIView *> *views = [[_scroll subviews] mutableCopy];
+    [views sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+        if (a.frame.origin.y < b.frame.origin.y) return NSOrderedAscending;
+        if (a.frame.origin.y > b.frame.origin.y) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+
+    CGFloat shift = 0;
+    for (UIView *v in views) {
+        CGRect f = v.frame;
+        if (shift != 0) { f.origin.y += shift; v.frame = f; }
+        if (![v isKindOfClass:[UILabel class]]) continue;
+        if (f.size.height < 18 || f.size.height > 22 || f.origin.x > 20) continue;
+        NSString *t = ((UILabel *)v).text;
+        NSString *sub = subs[t];
+        if (!sub.length) continue;
+
+        // 去掉 addLabel 给行标题加的蓝色竖条，标题改白色 15pt
+        for (UIView *bar in [_scroll.subviews copy]) {
+            if (bar.frame.size.width <= 4 && fabs(bar.frame.origin.y - f.origin.y) < 2) [bar removeFromSuperview];
+        }
+        UILabel *title = (UILabel *)v;
+        title.textColor = [MTTheme text];
+        title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+        title.frame = CGRectMake(16, f.origin.y, w - 96, 20);
+
+        NSDictionary *attrs = @{NSFontAttributeName: [UIFont systemFontOfSize:12]};
+        CGFloat tw = w - 96;
+        CGFloat h = ceil([sub boundingRectWithSize:CGSizeMake(tw, MAXFLOAT)
+                                           options:NSStringDrawingUsesLineFragmentOrigin
+                                        attributes:attrs context:nil].size.height);
+        UILabel *d = [[UILabel alloc] initWithFrame:CGRectMake(16, CGRectGetMaxY(title.frame) + 2, tw, h)];
+        d.text = sub;
+        d.numberOfLines = 0;
+        d.font = attrs[NSFontAttributeName];
+        d.textColor = [MTTheme textDim];
+        [_scroll addSubview:d];
+        shift += h + 8;
+    }
+    if (shift != 0)
+        _scroll.contentSize = CGSizeMake(w, _scroll.contentSize.height + shift);
 }
 
 - (UILabel *)addLabel:(NSString *)text frame:(CGRect)frame {

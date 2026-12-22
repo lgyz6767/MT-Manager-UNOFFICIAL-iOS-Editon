@@ -74,10 +74,10 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
     if (w < 2 || h < 2) return;
 
     // M3 开关：轨道全圆角，thumb 为直径约 2/3 轨高的圆，关闭态灰、开启态 accent
-    UIColor *trackOff = [UIColor colorWithWhite:0.35 alpha:1.0];
-    UIColor *trackOn  = [MTTheme accent];
-    UIColor *thumbOff = [UIColor colorWithWhite:0.62 alpha:1.0];
-    UIColor *thumbOn  = [UIColor colorWithWhite:0.08 alpha:1.0];
+    UIColor *trackOff = [UIColor colorWithWhite:0.32 alpha:1.0];
+    UIColor *trackOn  = [UIColor colorWithRed:0.24 green:0.51 blue:0.96 alpha:1.0];
+    UIColor *thumbOff = [UIColor whiteColor];
+    UIColor *thumbOn  = [UIColor whiteColor];
     if (_dimmed) {
         trackOff = [trackOff colorWithAlphaComponent:0.38];
         trackOn = [trackOn colorWithAlphaComponent:0.38];

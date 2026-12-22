@@ -9,7 +9,10 @@ static NSString *const kMTM3PrefKey = @"mt_m3_controls";
 static const NSInteger kMTM3OverlayTag = 7712;
 
 BOOL MTM3Enabled(void) {
-    return [[NSUserDefaults standardUserDefaults] boolForKey:kMTM3PrefKey];
+    // 1.2.2 起默认开启；用户手动关掉后以设置为准
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    if ([d objectForKey:kMTM3PrefKey] == nil) return YES;
+    return [d boolForKey:kMTM3PrefKey];
 }
 
 #pragma mark - 图像小工具（一律经典位图上下文，不碰 CoreImage）
@@ -66,10 +69,10 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
     if (w < 2 || h < 2) return;
 
     // M3 开关：轨道全圆角，thumb 为直径约 2/3 轨高的圆，关闭态灰、开启态 accent
-    UIColor *trackOff = [UIColor colorWithWhite:0.35 alpha:1.0];
-    UIColor *trackOn  = [MTTheme accent];
-    UIColor *thumbOff = [UIColor colorWithWhite:0.62 alpha:1.0];
-    UIColor *thumbOn  = [UIColor colorWithWhite:0.08 alpha:1.0];
+    UIColor *trackOff = [UIColor colorWithWhite:0.32 alpha:1.0];
+    UIColor *trackOn  = [UIColor colorWithRed:0.24 green:0.51 blue:0.96 alpha:1.0];
+    UIColor *thumbOff = [UIColor whiteColor];
+    UIColor *thumbOn  = [UIColor whiteColor];
     if (_dimmed) {
         trackOff = [trackOff colorWithAlphaComponent:0.38];
         trackOn = [trackOn colorWithAlphaComponent:0.38];

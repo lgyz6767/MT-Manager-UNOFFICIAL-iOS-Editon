@@ -323,11 +323,34 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
         }
         if (select.length) {
             // 分享进来的文件：定位到目录后再把它标绿，方便一眼找到
-            [pane markNewFileAndReload:select];
-            [self toast:[NSString stringWithFormat:@"已定位 %@", [select lastPathComponent]]];
+            [self mtRefreshPane:pane untilFileAppears:select attempts:6];
+        } else {
+            [pane reloadData];
+            [self.leftPane reloadData];
+            [self.rightPane reloadData];
         }
         [self updateTopBar];
     }];
+}
+
+// 分享/打开方式进来的文件，落盘常常比跳转晚半拍（扩展或系统还在拷贝），
+// 只刷新一次会看到空目录、必须手动下拉才出现。这里按 0.4s 一轮轮询，
+// 文件出现就标绿并停下，最多试 attempts 次（约 2.4s）。
+- (void)mtRefreshPane:(MTFilePaneView *)pane untilFileAppears:(NSString *)file attempts:(NSInteger)attempts {
+    if (!file.length) { [pane reloadData]; return; }
+    BOOL exists = [[NSFileManager defaultManager] fileExistsAtPath:file];
+    if (exists || attempts <= 0) {
+        [pane markNewFileAndReload:file];
+        [self.leftPane reloadData];
+        [self.rightPane reloadData];
+        if (exists) [self toast:[NSString stringWithFormat:@"已定位 %@", [file lastPathComponent]]];
+        return;
+    }
+    [pane reloadData];
+    __weak typeof(self) ws = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [ws mtRefreshPane:pane untilFileAppears:file attempts:attempts - 1];
+    });
 }
 
 // 界面已显示后同步实验室手势（启动路径零手势，避免启动期崩溃嫌疑；try 保护，注册失败不影响使用）
