@@ -22,14 +22,12 @@ JB_KIND ?= rootless
 WQ_BUILD ?= 0
 # Hotd0g 版：加 MT_HOTDOG_BUILD，包名/显示名同样由 build_variant.sh 改写
 HOTDOG_BUILD ?= 0
-# ld64.lld（老工具链）在非 rootless scheme 下必须显式给 platform_version。
-# 远程构建机（rootless）带了反而报 malformed，所以只在无 scheme / rootful 时加。
-ifneq ($(strip $(SCHEME)),rootless)
-  ifeq ($(IOS_MIN),12.0)
+# ld64.lld（越狱工具链）必须显式给 platform_version，否则链接直接报
+# "must specify -platform_version"。这里用字面量，避免远程构建机把 $(IOS_MIN) 展成空。
+ifeq ($(IOS_MIN),12.0)
 MTPlatformVersionFlag = -Wl,-platform_version,ios,12.0,12.0
-  else
+else
 MTPlatformVersionFlag = -Wl,-platform_version,ios,15.0,15.0
-  endif
 endif
 
 MTFile_CFLAGS = -fobjc-arc -Wno-error -Ithird_party/7z -Ithird_party/lua/include -Ithird_party/libarchive -Ithird_party/lzma_include -Ithird_party/TOCropViewController -Ithird_party/TOCropViewController/Views -Ithird_party/TOCropViewController/Models -Ithird_party/TOCropViewController/Categories -Ithird_party/TOCropViewController/Constants -DTARGET_OS_VISION=0 -DMT_JB_KIND=\"$(JB_KIND)\" $(if $(filter 1,$(WQ_BUILD)),-DMT_WQ_BUILD=1,) $(if $(filter 1,$(HOTDOG_BUILD)),-DMT_HOTDOG_BUILD=1,)
