@@ -42,8 +42,10 @@ BOOL MTEnvIsTrollStore(void);
 /// app 是否落在 TrollStore 容器里（越狱设备上也可能为 YES）
 BOOL MTEnvIsTrollStoreInstalled(void);
 
-/// 设备上实测可用的利用方式（按优先级排序，至少含 MTExploitSandbox）
+/// 设备上实测可用的利用方式（轻量：只查文件系统，按优先级排序，至少含 MTExploitSandbox）
 NSArray<NSNumber *> *MTEnvAvailableExploits(void);
+/// 同上但会真的探测 hotd0g / worse_query（首次有 XPC 开销，进程内缓存），关于面板切换列表用
+NSArray<NSNumber *> *MTEnvAvailableExploitsDeep(void);
 /// 当前生效的利用方式（用户选择过且仍可用则用它，否则用检测到的最优一个）
 MTExploitMode MTEnvActiveExploit(void);
 /// 切换当前利用方式（写入 NSUserDefaults 键 mt_exploit_mode，并让环境缓存失效）

@@ -1054,7 +1054,7 @@ static UIColor *MTColorDimmed(UIColor *c, CGFloat alpha) {
                      info[@"CFBundleShortVersionString"] ?: @"1.0.0",
                      info[@"CFBundleVersion"] ?: @"-"];
     NSString *line = [NSString stringWithFormat:@"%@ · %@", ver, MTEnvSummaryLine()];
-    if (MTEnvAvailableExploits().count > 1) line = [line stringByAppendingString:@" · 点此切换"];
+    if (MTEnvAvailableExploitsDeep().count > 1) line = [line stringByAppendingString:@" · 点此切换"];
     return line;
 }
 
@@ -1064,7 +1064,7 @@ static UIColor *MTColorDimmed(UIColor *c, CGFloat alpha) {
 
 // 点「利用方式」：设备上有多套漏洞时列出可选项，选哪个就按哪个工作
 - (void)aboutEnvTapped:(UITapGestureRecognizer *)g {
-    NSArray<NSNumber *> *avail = MTEnvAvailableExploits();
+    NSArray<NSNumber *> *avail = MTEnvAvailableExploitsDeep();
     MTExploitMode cur = MTEnvActiveExploit();
     if (avail.count <= 1) {
         [self toast:[NSString stringWithFormat:@"只检测到一种利用方式：%@", MTEnvExploitName(cur)]];
