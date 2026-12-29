@@ -97,6 +97,7 @@ static void MTBackHandoffCallback(CFNotificationCenterRef center, void *observer
 @property (nonatomic, strong) UIView *glassToolAnchor;
 @property (nonatomic, strong) UIView *glassLeftAnchor;
 @property (nonatomic, strong) UIView *glassRightAnchor;
+@property (nonatomic, weak) UILabel *aboutEnvLabel;   // 关于面板里显示「利用方式」的那一行
 @end
 
 static NSString *MTICloudDocsDir(void) {
@@ -239,8 +240,13 @@ static NSData *MTZipReadEntry(NSString *zipPath, NSString *suffix) {
     @try {
         BootLog(@"viewDidLoad 1/7: 主题初始化");
         // 应用已保存的主题与分割栏宽度
-        NSInteger savedMode = [[NSUserDefaults standardUserDefaults] integerForKey:@"mt_theme_mode"];
-        [MTTheme setMode:(MTThemeMode)(savedMode == 3 ? 0 : savedMode)];
+        // 默认主题 = MT 黑（mt_theme_mode 未设置时走 MTBlack）；3（旧玻璃）折算成跟随系统
+        MTThemeMode savedMode = MTThemeModeMTBlack;
+        if ([[NSUserDefaults standardUserDefaults] objectForKey:@"mt_theme_mode"]) {
+            savedMode = (MTThemeMode)[[NSUserDefaults standardUserDefaults] integerForKey:@"mt_theme_mode"];
+            if (savedMode == MTThemeModeGlass) savedMode = MTThemeModeBlue;
+        }
+        [MTTheme setMode:savedMode];
         self.view.backgroundColor = [MTTheme panel];
 
         BootLog(@"viewDidLoad 2/7: 创建双栏");
@@ -1041,6 +1047,50 @@ static UIColor *MTColorDimmed(UIColor *c, CGFloat alpha) {
     [v removeFromSuperview];
 }
 
+// 关于面板那一行：版本 + iOS + 当前利用方式（多套漏洞时提示可点切换）
+- (NSString *)aboutEnvLineText {
+    NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
+    NSString *ver = [NSString stringWithFormat:@"版本 %@ (%@)",
+                     info[@"CFBundleShortVersionString"] ?: @"1.0.0",
+                     info[@"CFBundleVersion"] ?: @"-"];
+    NSString *line = [NSString stringWithFormat:@"%@ · %@", ver, MTEnvSummaryLine()];
+    if (MTEnvAvailableExploits().count > 1) line = [line stringByAppendingString:@" · 点此切换"];
+    return line;
+}
+
+- (void)refreshAboutEnvLabel {
+    self.aboutEnvLabel.text = [self aboutEnvLineText];
+}
+
+// 点「利用方式」：设备上有多套漏洞时列出可选项，选哪个就按哪个工作
+- (void)aboutEnvTapped:(UITapGestureRecognizer *)g {
+    NSArray<NSNumber *> *avail = MTEnvAvailableExploits();
+    MTExploitMode cur = MTEnvActiveExploit();
+    if (avail.count <= 1) {
+        [self toast:[NSString stringWithFormat:@"只检测到一种利用方式：%@", MTEnvExploitName(cur)]];
+        return;
+    }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"当前利用方式"
+                                                                  message:@"点选后立即按这套漏洞的能力工作（个别后端需重启 App 生效）"
+                                                           preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSNumber *n in avail) {
+        MTExploitMode m = (MTExploitMode)n.integerValue;
+        NSString *title = [NSString stringWithFormat:@"%@%@", MTEnvExploitName(m), (m == cur ? @"  ✓" : @"")];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            MTEnvSetActiveExploit(m);
+            [self refreshAboutEnvLabel];
+            [self toast:[NSString stringWithFormat:@"利用方式已切换为 %@", MTEnvExploitName(m)]];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    UIPopoverPresentationController *pop = sheet.popoverPresentationController;
+    if (pop) {
+        pop.sourceView = g.view;
+        pop.sourceRect = g.view.bounds;
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)dismissInfoPanel:(id)sender {
     UIView *mask = [sender isKindOfClass:[UIGestureRecognizer class]] ? ((UIGestureRecognizer *)sender).view
                                                                         : [self.view.window viewWithTag:9910];
@@ -1116,15 +1166,15 @@ static UIColor *MTColorDimmed(UIColor *c, CGFloat alpha) {
         [card addSubview:nm];
 
         UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(92, 92, w - 108, 18)];
-        sub.text = [NSString stringWithFormat:@"版本 %@ (%@) · %@",
-                    info[@"CFBundleShortVersionString"] ?: @"1.0.0",
-                    info[@"CFBundleVersion"] ?: @"-",
-                    MTEnvSummaryLine()];
+        sub.text = [self aboutEnvLineText];
         sub.font = [UIFont systemFontOfSize:12];
         sub.textColor = [MTTheme textDim];
         sub.adjustsFontSizeToFitWidth = YES;
         sub.minimumScaleFactor = 0.7;
+        sub.userInteractionEnabled = YES;
+        [sub addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(aboutEnvTapped:)]];
         [card addSubview:sub];
+        self.aboutEnvLabel = sub;
 
         UIView *hdrLine = [[UIView alloc] initWithFrame:CGRectMake(0, 51 + 84, w, 0.5)];
         hdrLine.backgroundColor = [MTTheme listDividerColor];

@@ -166,14 +166,10 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
 
     // 主题
     [self addLabel:@"主题" frame:CGRectMake(16, y, w - 32, 20)]; y += 36;
-    _seg = [[UISegmentedControl alloc] initWithItems:@[@"跟随系统", @"MT黑色", @"浅色主题", @"自定义主题"]];
+    _seg = [[UISegmentedControl alloc] initWithItems:@[@"MT黑", @"MT黑色", @"浅色", @"跟随系统", @"自定义"]];
     _seg.frame = CGRectMake(16, y, w - 32, 34);
-    if ([MTThemeCustomizeController customEnabled]) {
-        _seg.selectedSegmentIndex = 3;
-    } else {
-        NSInteger m = (NSInteger)[MTTheme rawMode];
-        _seg.selectedSegmentIndex = m == 3 ? 0 : m;
-    }
+    _seg.selectedSegmentIndex = [MTSettingsController segIndexForThemeMode:[MTTheme rawMode]];
+    if ([MTThemeCustomizeController customEnabled]) _seg.selectedSegmentIndex = 4;
     [_seg addTarget:self action:@selector(themeChanged:) forControlEvents:UIControlEventValueChanged];
     [_scroll addSubview:_seg]; y += 48;
     // 自定义主题入口
@@ -588,7 +584,7 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
 - (void)applyRowSubtitles {
     NSDictionary<NSString *, NSString *> *subs = @{
         @"压缩包引擎": @"选择解压/预览用的引擎，自动 = libarchive 全格式，一般不用改",
-        @"主题": @"跟随系统 / MT 黑色 / 浅色 / 自定义，切换后立刻生效",
+        @"主题": @"MT 黑（默认）/ MT 黑色 / 浅色 / 跟随系统 / 自定义，切换后立刻生效",
         @"应用图标（切换后 Respring 生效）": @"原生图标或液态玻璃图标，切换后需要注销 SpringBoard 才变",
         @"面板圆角": @"关于面板、应用详情、按钮的圆角半径",
         @"中间分割栏宽度": @"双栏时中间那条分割栏的宽度",
@@ -758,15 +754,36 @@ NSString *const MTThemeSettingsChangedNotification = @"MTThemeSettingsChanged";
     [[NSUserDefaults standardUserDefaults] setInteger:seg.selectedSegmentIndex forKey:@"mt_archive_engine"];
 }
 
+// 分段下标 ↔ 主题枚举：0 MT黑 / 1 MT黑色 / 2 浅色 / 3 跟随系统 / 4 自定义
++ (NSInteger)segIndexForThemeMode:(MTThemeMode)mode {
+    switch (mode) {
+        case MTThemeModeMTBlack: return 0;
+        case MTThemeModeMT:      return 1;
+        case MTThemeModeLight:   return 2;
+        case MTThemeModeBlue:    return 3;
+        default:                 return 3;
+    }
+}
+
++ (MTThemeMode)themeModeForSegIndex:(NSInteger)idx {
+    switch (idx) {
+        case 0:  return MTThemeModeMTBlack;
+        case 1:  return MTThemeModeMT;
+        case 2:  return MTThemeModeLight;
+        default: return MTThemeModeBlue;
+    }
+}
+
 - (void)themeChanged:(UISegmentedControl *)seg {
-    if (seg.selectedSegmentIndex == 3) {
+    if (seg.selectedSegmentIndex == 4) {
         // 自定义主题：启用 + 打开调色页
         [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"mt_theme_custom_enabled"];
         [self openThemeCustomize];
     } else {
         [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"mt_theme_custom_enabled"];
-        [MTTheme setMode:(MTThemeMode)seg.selectedSegmentIndex];
-        [[NSUserDefaults standardUserDefaults] setInteger:seg.selectedSegmentIndex forKey:@"mt_theme_mode"];
+        MTThemeMode mode = [MTSettingsController themeModeForSegIndex:seg.selectedSegmentIndex];
+        [MTTheme setMode:mode];
+        [[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)mode forKey:@"mt_theme_mode"];
     }
     [[NSUserDefaults standardUserDefaults] synchronize];
     [[NSNotificationCenter defaultCenter] postNotificationName:MTThemeSettingsChangedNotification object:nil];

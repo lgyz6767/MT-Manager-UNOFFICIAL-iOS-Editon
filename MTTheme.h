@@ -5,6 +5,7 @@ typedef NS_ENUM(NSInteger, MTThemeMode) {
     MTThemeModeMT    = 1,   // MT 黑色主题
     MTThemeModeLight = 2,   // 浅色主题（MT 默认白底）
     MTThemeModeGlass = 3,   // 液态玻璃（毛玻璃）
+    MTThemeModeMTBlack = 4, // MT 黑（默认主题：MT 黑套调过的底栏 #2B2B2B / 文件夹图标 #191919）
 };
 
 @interface MTTheme : NSObject

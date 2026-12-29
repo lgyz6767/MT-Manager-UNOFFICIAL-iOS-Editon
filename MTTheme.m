@@ -2,7 +2,7 @@
 
 @implementation MTTheme
 
-static MTThemeMode _mode = MTThemeModeBlue;
+static MTThemeMode _mode = MTThemeModeMTBlack;   // 默认主题：MT 黑
 
 + (void)setMode:(MTThemeMode)mode { _mode = mode; }
 + (BOOL)systemDark {
@@ -23,15 +23,35 @@ static MTThemeMode _mode = MTThemeModeBlue;
     return [UIColor colorWithRed:r green:g blue:b alpha:a];
 }
 
+// MT 黑预设：用户导出的自定义配色固化进默认主题，不依赖 NSUserDefaults
+static NSDictionary *MTMTBlackPreset(void) {
+    static NSDictionary *d;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        d = @{@"bottomBar":  @[@(0.16862745f), @(0.16862745f), @(0.16862745f), @1.0f],   // #2B2B2B
+              @"folderIcon": @[@(0.09803921f), @(0.09803921f), @(0.09803921f), @1.0f],   // #191919
+              @"topBarText": @[@(1.0f), @(1.0f), @(1.0f), @1.0f]};
+    });
+    return d;
+}
+
 + (UIColor *)custom:(NSString *)key {
-    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"mt_theme_custom_enabled"]) return nil;
-    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"mt_theme_custom"];
-    NSArray *v = d[key];
-    if (v.count == 4) {
-        return [self c:[v[0] floatValue] g:[v[1] floatValue] b:[v[2] floatValue] a:[v[3] floatValue]];
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"mt_theme_custom_enabled"]) {
+        NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"mt_theme_custom"];
+        NSArray *v = d[key];
+        if (v.count == 4) {
+            return [self c:[v[0] floatValue] g:[v[1] floatValue] b:[v[2] floatValue] a:[v[3] floatValue]];
+        }
+    }
+    if ([self mode] == MTThemeModeMTBlack) {
+        NSArray *v = MTMTBlackPreset()[key];
+        if (v.count == 4) {
+            return [self c:[v[0] floatValue] g:[v[1] floatValue] b:[v[2] floatValue] a:[v[3] floatValue]];
+        }
     }
     return nil;
 }
+
 
 + (UIColor *)bg {
     UIColor *cc = [self custom:@"bg"];
@@ -39,7 +59,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     switch ([self mode]) {
         case MTThemeModeGlass: return [self c:0.96 g:0.97 b:0.98 a:0.62];  // 半透明浅色
         case MTThemeModeLight: return [self c:0.965 g:0.969 b:0.973 a:1.0]; // #F6F7F8
-        case MTThemeModeMT:    return [self c:0.118 g:0.118 b:0.118 a:1.0]; // #1E1E1E
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:0.118 g:0.118 b:0.118 a:1.0]; // #1E1E1E
         default:               return [self c:0.070 g:0.078 b:0.094 a:1.0]; // #12141B
     }
 }
@@ -49,7 +70,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     switch ([self mode]) {
         case MTThemeModeGlass: return [self c:1.0 g:1.0 b:1.0 a:0.0];      // 透明（露出模糊层）
         case MTThemeModeLight: return [self c:1.0 g:1.0 b:1.0 a:1.0];
-        case MTThemeModeMT:    return [self c:0.149 g:0.149 b:0.149 a:1.0]; // #262626
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:0.149 g:0.149 b:0.149 a:1.0]; // #262626
         default:               return [self c:0.086 g:0.094 b:0.114 a:1.0]; // #16181D
     }
 }
@@ -59,7 +81,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     switch ([self mode]) {
         case MTThemeModeGlass: return [self c:1.0 g:1.0 b:1.0 a:0.0];      // 透明
         case MTThemeModeLight: return [self c:1.0 g:1.0 b:1.0 a:1.0];
-        case MTThemeModeMT:    return [self c:0.165 g:0.165 b:0.165 a:1.0]; // #2A2A2A
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:0.165 g:0.165 b:0.165 a:1.0]; // #2A2A2A
         default:               return [self c:0.110 g:0.122 b:0.149 a:1.0]; // #1C1F26
     }
 }
@@ -68,7 +91,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeLight: return [self c:0.878 g:0.937 b:0.984 a:1.0]; // 浅蓝
-        case MTThemeModeMT:    return [self c:0.220 g:0.220 b:0.220 a:1.0];
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:0.220 g:0.220 b:0.220 a:1.0];
         default:               return [self c:0.180 g:0.220 b:0.290 a:1.0];
     }
 }
@@ -77,7 +101,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeLight: return [self c:0.0 g:0.0 b:0.0 a:0.08];
-        case MTThemeModeMT:    return [self c:0.320 g:0.320 b:0.320 a:0.55]; // 半透明分割线
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:0.320 g:0.320 b:0.320 a:0.55]; // 半透明分割线
         default:               return [self c:0.200 g:0.220 b:0.260 a:0.35];
     }
 }
@@ -86,7 +111,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeLight: return [self c:0.106 g:0.114 b:0.133 a:1.0]; // #1B1D22
-        case MTThemeModeMT:    return [self c:1.0 g:1.0 b:1.0 a:1.0]; // 纯白
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:1.0 g:1.0 b:1.0 a:1.0]; // 纯白
         default:               return [self c:0.902 g:0.910 b:0.922 a:1.0]; // #E6E8EB
     }
 }
@@ -95,7 +121,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeLight: return [self c:0.541 g:0.557 b:0.588 a:1.0]; // #8A8E96
-        case MTThemeModeMT:    return [self c:0.62 g:0.62 b:0.62 a:1.0]; // #9E9E9E
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:0.62 g:0.62 b:0.62 a:1.0]; // #9E9E9E
         default:               return [self c:0.560 g:0.590 b:0.640 a:1.0];
     }
 }
@@ -104,7 +131,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeLight: return [self c:0.184 g:0.498 b:0.878 a:1.0]; // #2F7FE0
-        case MTThemeModeMT:    return [self c:1.0 g:1.0 b:1.0 a:1.0]; // 纯白 accent
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:1.0 g:1.0 b:1.0 a:1.0]; // 纯白 accent
         default:               return [self c:0.300 g:0.620 b:0.910 a:1.0]; // #4C9EE8
     }
 }
@@ -113,7 +141,8 @@ static MTThemeMode _mode = MTThemeModeBlue;
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeLight: return [self c:0.835 g:0.902 b:0.980 a:1.0]; // 浅蓝
-        case MTThemeModeMT:    return [self c:0.35 g:0.35 b:0.35 a:1.0]; // 中缝色
+        case MTThemeModeMT:
+        case MTThemeModeMTBlack: return [self c:0.35 g:0.35 b:0.35 a:1.0]; // 中缝色
         default:               return [self c:0.180 g:0.400 b:0.620 a:1.0];
     }
 }
@@ -134,7 +163,7 @@ static MTThemeMode _mode = MTThemeModeBlue;
 + (UIColor *)listDividerColor {   // 文件列表行底 1px 细分割线：MT=#303030；其他主题沿用各自 separator (A5)
     UIColor *cc = [self custom:@"listDivider"];
     if (cc) return cc;
-    if ([self mode] == MTThemeModeMT) return [self c:0.188 g:0.188 b:0.188 a:1.0]; // #303030
+    if ([self mode] == MTThemeModeMT || [self mode] == MTThemeModeMTBlack) return [self c:0.188 g:0.188 b:0.188 a:1.0]; // #303030
     return [self separator];
 }
 + (UIColor *)syncDimColor {   // 同步主文件夹图标：非同步方向箭头（自定义主题可调）
@@ -150,7 +179,7 @@ static MTThemeMode _mode = MTThemeModeBlue;
 + (UIColor *)folderIconColor {
     UIColor *cc = [self custom:@"folderIcon"];
     if (cc) return cc;
-    if ([self mode] == MTThemeModeMT) return [self c:0.039 g:0.039 b:0.039 a:1.0]; // #0A0A0A
+    if ([self mode] == MTThemeModeMT || [self mode] == MTThemeModeMTBlack) return [self c:0.039 g:0.039 b:0.039 a:1.0]; // #0A0A0A
     return [self c:0.145 g:0.145 b:0.145 a:1.0]; // #252525 黑色圆角方底
 }
 + (UIColor *)fileIconColor {
@@ -175,6 +204,7 @@ static MTThemeMode _mode = MTThemeModeBlue;
         case MTThemeModeGlass:
             return [self c:0.075 g:0.075 b:0.078 a:1.0]; // #131314 近黑
         case MTThemeModeMT:
+        case MTThemeModeMTBlack:
             return [self c:0.118 g:0.118 b:0.118 a:1.0]; // 同 bg #1E1E1E
         default:
             return [self c:0.118 g:0.125 b:0.145 a:1.0]; // 蓝色主题深底
@@ -199,6 +229,7 @@ static MTThemeMode _mode = MTThemeModeBlue;
         case MTThemeModeLight:
         case MTThemeModeGlass:
         case MTThemeModeMT:
+        case MTThemeModeMTBlack:
             return [self c:1.0 g:1.0 b:1.0 a:1.0];       // 黑底白字
         default:
             return [self c:0.902 g:0.910 b:0.922 a:1.0];

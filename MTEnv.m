@@ -2,6 +2,7 @@
 #import "MTJBPath.h"
 #import "MTShell.h"
 #import "MTWQAccess.h"
+#import "MTHotd0g.h"
 #import <unistd.h>
 #import <UIKit/UIKit.h>
 
@@ -15,29 +16,80 @@ static BOOL MTLooksLikeTrollStore(void) {
     return NO;
 }
 
-MTEnvKind MTEnvCurrent(void) {
-    static MTEnvKind kind = (MTEnvKind)-1;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSString *root = MTJBRoot();
-        NSFileManager *fm = NSFileManager.defaultManager;
-        if ([root rangeOfString:@".jbroot-"].length > 0) {
-            kind = MTEnvRoothide;
-        } else if ([fm fileExistsAtPath:@"/var/jb"]) {
-            kind = MTEnvRootless;
-        } else if ([fm isExecutableFileAtPath:@"/usr/bin/dpkg"] ||
-                   [fm isExecutableFileAtPath:@"/usr/bin/sbreload"] ||
-                   [fm isExecutableFileAtPath:@"/usr/libexec/cydia"]) {
-            kind = MTEnvRootful;
-        } else if (MTLooksLikeTrollStore()) {
-            kind = MTEnvTrollStore;
-        } else if ([[NSBundle mainBundle].bundlePath hasPrefix:@"/var/containers/Bundle/Application/"]) {
-            kind = MTEnvSandbox;
-        } else {
-            kind = MTEnvSandbox;
+static BOOL MTDetectRootless(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *root = MTJBRoot();
+    if ([root rangeOfString:@".jbroot-"].length > 0) return NO;   // roothide 走另一条
+    return [fm fileExistsAtPath:@"/var/jb"];
+}
+
+static BOOL MTDetectRoothide(void) {
+    return [MTJBRoot() rangeOfString:@".jbroot-"].length > 0;
+}
+
+static BOOL MTDetectRootful(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    return [fm isExecutableFileAtPath:@"/usr/bin/dpkg"] ||
+           [fm isExecutableFileAtPath:@"/usr/bin/sbreload"] ||
+           [fm isExecutableFileAtPath:@"/usr/libexec/cydia"];
+}
+
+// 实测可用的利用方式，按优先级：roothide > rootless > rootful > TrollStore > hotd0g > WQ > 沙盒
+NSArray<NSNumber *> *MTEnvAvailableExploits(void) {
+    NSMutableArray<NSNumber *> *list = [NSMutableArray array];
+    if (MTDetectRoothide()) [list addObject:@(MTExploitRoothide)];
+    if (MTDetectRootless())  [list addObject:@(MTExploitRootless)];
+    if (MTDetectRootful())   [list addObject:@(MTExploitRootful)];
+    if (MTLooksLikeTrollStore()) [list addObject:@(MTExploitTrollStore)];
+    // hotd0g 只在专用包里有后端（包名带 hotdog），不做 XPC 探测以免拖慢启动
+    if ([[NSBundle mainBundle].bundleIdentifier.lowercaseString rangeOfString:@"hotdog"].length > 0) {
+        [list addObject:@(MTExploitHotd0g)];
+    }
+    if (MTWQAvailable())     [list addObject:@(MTExploitWQ)];
+    [list addObject:@(MTExploitSandbox)];
+    return list;
+}
+
+NSString *MTEnvExploitName(MTExploitMode mode) {
+    switch (mode) {
+        case MTExploitRootless:   return @"Dopamine / rootless";
+        case MTExploitRoothide:   return @"roothide bootstrap";
+        case MTExploitRootful:    return @"rootful（有根越狱）";
+        case MTExploitTrollStore: return @"TrollStore";
+        case MTExploitHotd0g:     return @"hotd0g";
+        case MTExploitWQ:         return @"WQ（worse_query）";
+        default:                  return @"沙盒（无漏洞）";
+    }
+}
+
+MTEnvKind MTEnvKindForExploit(MTExploitMode mode) {
+    switch (mode) {
+        case MTExploitRootless:   return MTEnvRootless;
+        case MTExploitRoothide:   return MTEnvRoothide;
+        case MTExploitRootful:    return MTEnvRootful;
+        case MTExploitTrollStore: return MTEnvTrollStore;
+        default:                  return MTEnvSandbox;   // hotd0g / WQ / 沙盒：能读写但不算越狱根
+    }
+}
+
+MTExploitMode MTEnvActiveExploit(void) {
+    NSArray<NSNumber *> *avail = MTEnvAvailableExploits();
+    NSInteger saved = [[NSUserDefaults standardUserDefaults] integerForKey:@"mt_exploit_mode"];
+    if ([[NSUserDefaults standardUserDefaults] objectForKey:@"mt_exploit_mode"]) {
+        for (NSNumber *n in avail) {
+            if (n.integerValue == saved) return (MTExploitMode)saved;
         }
-    });
-    return kind;
+    }
+    return (MTExploitMode)avail.firstObject.integerValue;
+}
+
+void MTEnvSetActiveExploit(MTExploitMode mode) {
+    [[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)mode forKey:@"mt_exploit_mode"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+MTEnvKind MTEnvCurrent(void) {
+    return MTEnvKindForExploit(MTEnvActiveExploit());
 }
 
 BOOL MTEnvIsTrollStore(void) { return MTEnvCurrent() == MTEnvTrollStore; }
@@ -69,9 +121,10 @@ NSString *MTEnvSummaryLine(void) {
     // iOS 17/18 上有些能力（TCC、图标服务、兼容内核）表现不同，环境行里直接带上系统版本，方便反馈时定位
     NSString *os = [UIDevice currentDevice].systemVersion ?: @"?";
     [parts addObject:[NSString stringWithFormat:@"iOS %@", os]];
-    [parts addObject:MTEnvTitle()];
+    MTExploitMode mode = MTEnvActiveExploit();
+    [parts addObject:[NSString stringWithFormat:@"通过 %@", MTEnvExploitName(mode)]];
     if (MTEnvHasRoot()) [parts addObject:@"root"];
-    if (MTLooksLikeTrollStore() && MTEnvCurrent() != MTEnvTrollStore) [parts addObject:@"TrollStore 签名"];
-    if (MTWQAvailable()) [parts addObject:@"WQ"];
+    if (MTLooksLikeTrollStore() && mode != MTExploitTrollStore) [parts addObject:@"也有 TrollStore"];
+    if (MTWQAvailable() && mode != MTExploitWQ) [parts addObject:@"WQ 可用"];
     return [parts componentsJoinedByString:@" · "];
 }
