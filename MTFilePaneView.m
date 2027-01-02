@@ -1,3 +1,4 @@
+#import "MTFileTypes.h"
 #import <objc/message.h>
 #import "MTFilePaneView.h"
 #import "MTHaptic.h"
@@ -609,7 +610,7 @@ static UIImage *MTFolderWithAppBadge(UIImage *folder, UIImage *app) {
 
 - (BOOL)isArchiveName:(NSString *)name {
     NSString *e = name.pathExtension.lowercaseString;
-    return [@[@"zip", @"ipa", @"deb", @"tar", @"gz", @"tgz", @"bz2", @"xz", @"7z", @"rar"] containsObject:e];
+    return [@[@"zip", @"ipa", @"tipa", @"deb", @"tar", @"gz", @"tgz", @"bz2", @"xz", @"7z", @"rar"] containsObject:e];
 }
 
 - (NSString *)currentVirtualDisplay {
@@ -2643,9 +2644,12 @@ static NSArray<NSDictionary *> *MTSharedAppDocuments(void) {
             NSURL *data = [p respondsToSelector:@selector(dataContainerURL)] ? [p dataContainerURL] : nil;
             if (![data isKindOfClass:[NSURL class]]) continue;
             NSString *docs = [data.path stringByAppendingPathComponent:@"Documents"];
-            BOOL isDir = NO;
-            if (![[NSFileManager defaultManager] fileExistsAtPath:docs isDirectory:&isDir] || !isDir) continue;
-            if ([[NSFileManager defaultManager] contentsOfDirectoryAtPath:docs error:NULL].count == 0) continue;
+            // iOS 26/27：容器父目录的授权拿不到，但每个 App 自己的容器可以单独授权；
+            // 不先 grant 的话 contentsOfDirectory 必失败，整个列表就成了空的
+            NSArray *docList = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:docs error:NULL];
+            if (!docList && (MTWQGrant(data.path) || MTWQGrant(docs)))
+                docList = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:docs error:NULL];
+            if (docList.count == 0) continue;
             NSString *name = MTAppFolderName(p, bid);
             NSDictionary *had = byName[name];
             if (!had || [bid compare:had[@"bid"]] == NSOrderedAscending) {
@@ -3253,7 +3257,7 @@ static UIImage *MTFileImageThumb(NSString *path, CGFloat s) {
             }
         }
     }
-    if (!isDir && [item.path.pathExtension.lowercaseString isEqualToString:@"ipa"]) {
+    if (!isDir && MTIsIPAPath(item.path)) {
         UIImage *appIcon = [MTFilePaneView ipaAppIcon:item.path];
         if (appIcon) {
             // 与其它图标同尺寸（40pt 起），圆角裁切

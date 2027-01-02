@@ -45,6 +45,11 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
 
 #pragma mark - M3 自绘开关
 
+// Lynx2 同款开关的开启色：iOS 蓝
+static UIColor *MTM3SwitchBlue(void) {
+    return [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];   // #007AFF
+}
+
 @interface MTM3SwitchView : UIView
 @property (nonatomic, assign) BOOL on;
 @property (nonatomic, assign) BOOL dimmed;
@@ -68,28 +73,35 @@ static UIImage *MTM3CircleImage(CGFloat d, UIColor *color, CGFloat halo) {
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
     if (w < 2 || h < 2) return;
 
-    // M3 开关：轨道全圆角，thumb 为直径约 2/3 轨高的圆，关闭态灰、开启态 accent
-    UIColor *trackOff = [UIColor colorWithWhite:0.32 alpha:1.0];
-    UIColor *trackOn  = [UIColor colorWithRed:0.24 green:0.51 blue:0.96 alpha:1.0];
-    UIColor *thumbOff = [UIColor whiteColor];
-    UIColor *thumbOn  = [UIColor whiteColor];
+    // Lynx2 同款：iOS 原生开关的胶囊轨道 + 大圆 knob；开启态蓝色（#007AFF）
+    UIColor *trackOff = [UIColor colorWithRed:0.23 green:0.23 blue:0.24 alpha:1.0];   // #3A3A3D
+    UIColor *trackOn  = MTM3SwitchBlue();
+    UIColor *knob     = [UIColor whiteColor];
     if (_dimmed) {
-        trackOff = [trackOff colorWithAlphaComponent:0.38];
-        trackOn = [trackOn colorWithAlphaComponent:0.38];
-        thumbOff = [thumbOff colorWithAlphaComponent:0.38];
-        thumbOn = [thumbOn colorWithAlphaComponent:0.38];
+        trackOff = [trackOff colorWithAlphaComponent:0.4];
+        trackOn = [trackOn colorWithAlphaComponent:0.4];
+        knob = [knob colorWithAlphaComponent:0.4];
     }
+
     UIBezierPath *track = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, w, h)
                                                     cornerRadius:h / 2.0];
     [(_on ? trackOn : trackOff) setFill];
     [track fill];
 
-    CGFloat d = h * 0.66;
-    CGFloat inset = (h - d) / 2.0;
+    // knob：几乎占满轨高（两边各留 2pt），带轻微投影和无阴影区分态
+    CGFloat inset = 2.0;
+    CGFloat d = h - inset * 2.0;
     CGFloat x = _on ? (w - inset - d) : inset;
-    UIBezierPath *thumb = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(x, inset, d, d)];
-    [(_on ? thumbOn : thumbOff) setFill];
-    [thumb fill];
+    CGRect kr = CGRectMake(x, inset, d, d);
+    if (!_dimmed) {
+        CGContextSaveGState(ctx);
+        CGContextSetShadowWithColor(ctx, CGSizeMake(0, 1.5), 2.5, [UIColor colorWithWhite:0 alpha:0.32].CGColor);
+        [[knob colorWithAlphaComponent:1.0] setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:kr] fill];
+        CGContextRestoreGState(ctx);
+    }
+    [knob setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:kr] fill];
 }
 @end
 
@@ -653,7 +665,7 @@ static void MTM3HideNative(UISwitch *sw, BOOL hide) {
     if (!ov) {
         if (MTM3LiquidassLoaded()) {
             // 装了美化插件：不放自绘层，退回原生开关只改颜色（可点、不崩）
-            self.onTintColor = [MTTheme accent];
+            self.onTintColor = MTM3SwitchBlue();
             MTM3HideNative(self, NO);
             return;
         }
@@ -663,7 +675,7 @@ static void MTM3HideNative(UISwitch *sw, BOOL hide) {
         } @catch (NSException *e) {
             NSLog(@"[MTM3] overlay 插入被插件拦截，回退原生开关: %@ %@", e.name, e.reason);
             [fresh removeFromSuperview];
-            self.onTintColor = [MTTheme accent];
+            self.onTintColor = MTM3SwitchBlue();
             MTM3HideNative(self, NO);
             return;
         }

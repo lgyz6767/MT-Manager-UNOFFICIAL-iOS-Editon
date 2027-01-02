@@ -3,7 +3,7 @@
 
     ./scripts/update_version_json.py <站点根目录> --version 1.2.0-36 [--notes "..."]
 
-version 形如 1.2.0-36，build 号按 App 里的换算规则计算：major*100000 + minor*1000 + patch*10 + 序号。
+version 形如 1.2.0-36，build 号按 App 里的换算规则计算：major*100000 + minor*1000 + patch*100 + 序号。
 更新内容优先取仓库根的 release-notes.json，没有该版本时用 --notes，再没有就留空。
 两个文件都保留历史版本，只把新版本插到最前面。
 """
@@ -27,7 +27,7 @@ def build_number(version):
         n = int(seq)
     except ValueError:
         sys.exit("版本号格式不对: " + version)
-    return major * 100000 + minor * 1000 + patch * 10 + n
+    return major * 100000 + minor * 1000 + patch * 100 + n
 
 
 def load_json(path, default):

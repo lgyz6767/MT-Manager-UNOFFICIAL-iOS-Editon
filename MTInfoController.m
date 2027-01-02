@@ -1,3 +1,4 @@
+#import "MTFileTypes.h"
 #import "MTInfoController.h"
 #import "MTTheme.h"
 #import "MTAlertCenter.h"
@@ -176,7 +177,8 @@ static NSString *MTAppLabelForPath(NSString *path) {
                 @"json": @"public.json", @"xml": @"public.xml", @"html": @"public.html", @"css": @"public.css",
                 @"js": @"com.netscape.javascript-source", @"sh": @"public.shell-script", @"dylib": @"public.mach-o",
                 @"app": @"com.apple.application-bundle", @"framework": @"com.apple.framework",
-                @"ipa": @"com.apple.itunes.ipa", @"pdf": @"com.adobe.pdf", @"svg": @"public.svg-image"};
+                @"ipa": @"com.apple.itunes.ipa", @"tipa": @"com.apple.itunes.ipa",
+                @"pdf": @"com.adobe.pdf", @"svg": @"public.svg-image"};
     });
     return map[ext] ?: [NSString stringWithFormat:@"public.data（.%@）", ext];
 }

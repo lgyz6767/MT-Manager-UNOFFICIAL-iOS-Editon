@@ -6,13 +6,45 @@
 #import <unistd.h>
 #import <UIKit/UIKit.h>
 
+// SecTask：读本进程的 entitlements（判断 no-sandbox 是否真的生效）
+typedef struct __SecTask *SecTaskRef;
+extern SecTaskRef SecTaskCreateFromSelf(CFAllocatorRef allocator);
+extern CFTypeRef SecTaskCopyValueForEntitlement(SecTaskRef task, CFStringRef entitlement, CFErrorRef *error);
+
+// 去掉 /private 前缀：拿到 no-sandbox 之后 dyld/NSBundle 报的是真实路径
+// （/private/var/containers/Bundle/Application/...），直接 hasPrefix("/var/...") 会判错。
+static NSString *MTCanonicalBundlePath(void) {
+    NSString *bp = [NSBundle mainBundle].bundlePath ?: @"";
+    if ([bp hasPrefix:@"/private/"]) bp = [bp substringFromIndex:@"/private".length];
+    return bp;
+}
+
+// 进程里 no-sandbox entitlement 是否真的生效（TrollStore 用 CoreTrust 签名时保留这份 entitlement）
+static BOOL MTHasNoSandboxEntitlement(void) {
+    SecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
+    if (!task) return NO;
+    CFTypeRef v = SecTaskCopyValueForEntitlement(task, CFSTR("com.apple.private.security.no-sandbox"), NULL);
+    BOOL on = NO;
+    if (v) {
+        on = (CFGetTypeID(v) == CFBooleanGetTypeID()) && CFBooleanGetValue((CFBooleanRef)v);
+        CFRelease(v);
+    }
+    CFRelease(task);
+    return on;
+}
+
 static BOOL MTLooksLikeTrollStore(void) {
-    NSString *bp = [NSBundle mainBundle].bundlePath;
+    NSString *bp = MTCanonicalBundlePath();
+    // 只认「装在系统应用目录」的：deb 装的在 /var/jb/Applications 或 /Applications，不算 TrollStore
     if (![bp hasPrefix:@"/var/containers/Bundle/Application/"]) return NO;
     NSFileManager *fm = NSFileManager.defaultManager;
-    // TrollStore 的持久化助手；或 entitlements 真生效（能列系统 Preferences）
+    // 1) entitlements 真生效（TrollStore / 有平台权限的重签工具）
+    if (MTHasNoSandboxEntitlement() &&
+        [[fm contentsOfDirectoryAtPath:@"/var/mobile/Library/Preferences" error:NULL] count] > 0) return YES;
+    // 2) TrollStore 的持久化助手
     if ([fm fileExistsAtPath:@"/var/mobile/Library/Preferences/com.opa334.trollstorepersistencehelper.plist"]) return YES;
-    if ([[fm contentsOfDirectoryAtPath:@"/var/mobile/Library/Preferences" error:NULL] count] > 0) return YES;
+    // 3) 沙盒真的没了：能读到别家容器（侧载的普通 App 一定读不到）
+    if ([[fm contentsOfDirectoryAtPath:@"/var/mobile/Containers/Data/Application" error:NULL] count] > 0) return YES;
     return NO;
 }
 

@@ -20,5 +20,10 @@ void MTHotdGrantRoots(void);
 NSString *MTHotdStatusText(void);
 /// shim 内部日志（最近 300 行），用于定位「连上了但授权失败」这类问题
 NSString *MTHotdLogText(void);
+/// 用户自带的 carrier 书签（UIDocumentPicker 选出的文件夹，例如「我的 iPhone」下的任意目录）。
+/// iOS 18+ 起伪造 Photos/LocalStorage 路线需要 carrier，没法自动找到 iCloud Drive 时靠这个。
+void MTHotdSetCarrierBookmark(NSData *bookmark);
+/// 当前是否已有可用 carrier（用户选的或自动找到的）
+BOOL MTHotdCarrierReady(void);
 /// 逐步骤自检：identity / connect / status / grant / readdir，返回可直接展示的多行文本
 NSString *MTHotdSelftest(void);

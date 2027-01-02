@@ -5,7 +5,7 @@
 **这是非官方移植项目，与 MT 管理器原作者没有任何关系，也没有获得原作者授权。** 项目里没有 MT 的 APK 素材、图标或代码，界面是照着交互习惯重新写的；文件操作核心用 `NSFileManager` 和 `libarchive`，思路和 Filza 一类工具相同。
 
 - 应用名：MT 管理器（各变体显示名略有差异，见下方变体表）
-- 当前版本：1.2.0-36（build 102036）
+- 当前版本：1.2.3（build 102300）
 - 语言：Objective-C / UIKit，含少量 C（压缩引擎、root 助手）
 
 ## 已知问题与反馈
@@ -16,7 +16,7 @@ Bug、兼容性问题、崩溃日志都请直接开 [Issue](https://github.com/l
 
 ## 变体
 
-同一个代码库编译出七种形态，装哪个取决于你的越狱环境：
+同一个代码库编译出八种形态，装哪个取决于你的越狱环境：
 
 | 变体 | 产物 | 架构 | 安装位置 | 适用环境 |
 | --- | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ Bug、兼容性问题、崩溃日志都请直接开 [Issue](https://github.com/l
 | rootful | deb | arm64 | `/Applications` | 传统 rootful 越狱，iOS 12 及以上 |
 | trollstore | ipa | arm64 | 系统应用目录 | TrollStore 直接安装，无需越狱 |
 | WQ 漏洞版 | ipa | arm64 | 系统应用目录 | 用 WQ 类漏洞工具安装的独立包（`com.lgyz.wqfiles`） |
+| AIO（推荐 ipa） | ipa | arm64 | 系统应用目录 | worse_query / geod / hotd0g / 沙盒 四路线合一，按系统和运行时探针自动选（`com.lgyz.wqfiles`，显示名「MT 管理器（AIO）」） |
 | sandbox | ipa | arm64 | 系统应用目录 | 只有沙盒权限的体验版，用来试界面，不能读写系统目录 |
 | hotdog | ipa | arm64 | 系统应用目录 | 走 hotd0g 沙盒逃逸，不需要 App Group（`com.lgyz.mtfile.hotdog`） |
 
@@ -54,6 +55,8 @@ export THEOS=~/theos
 ./scripts/build_variant.sh rootful
 ./scripts/build_variant.sh trollstore
 ./scripts/build_variant.sh wq
+./scripts/build_variant.sh aio
+./scripts/build_variant.sh hotdog
 ./scripts/build_variant.sh sandbox
 ```
 

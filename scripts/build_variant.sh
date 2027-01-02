@@ -6,13 +6,14 @@
 #   ./scripts/build_variant.sh rootful      # deb  iphoneos-arm (arm64, iOS 12+)
 #   ./scripts/build_variant.sh trollstore   # ipa
 #   ./scripts/build_variant.sh wq           # ipa
+#   ./scripts/build_variant.sh aio          # ipa  AIO：worse_query + geod + hotd0g + 沙盒 自动选择
 #   ./scripts/build_variant.sh hotdog       # ipa  hotd0g 专用（不需要 App Group）
 #   ./scripts/build_variant.sh sandbox      # ipa
 #
 # 环境变量：THEOS（必填）、SDK、IOS_MIN、LDI、OUTDIR
 set -euo pipefail
 
-VARIANT="${1:?用法: $0 <rootless|roothide|rootful|trollstore|wq|hotdog|sandbox>}"
+VARIANT="${1:?用法: $0 <rootless|roothide|rootful|trollstore|aio|wq|hotdog|sandbox>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -54,6 +55,7 @@ case "$VARIANT" in
   rootful)     ARCH=arm64;  SCHEME="";  JB=rootful;     FORM=deb;  DEBARCH=iphoneos-arm;    DEST=Applications ;;
   trollstore)  ARCH=arm64;  SCHEME=rootless; JB=trollstore;  FORM=ipa ;;
   wq)          ARCH=arm64;  SCHEME=rootless; JB=wq;          FORM=ipa ;;
+  aio)         ARCH=arm64;  SCHEME=rootless; JB=wq;          FORM=ipa ;;
   hotdog)      ARCH=arm64;  SCHEME=rootless; JB=hotdog;      FORM=ipa ;;
   sandbox)     ARCH=arm64;  SCHEME=rootless; JB=sandbox;     FORM=ipa ;;
   *) echo "未知变体: $VARIANT" >&2; exit 1 ;;
@@ -245,6 +247,7 @@ else
   case "$VARIANT" in
     trollstore) BUNDLE_ID="com.lgyz.mtfile.trollstore"; DISPLAY_NAME="MT 管理器" ;;
     wq)         BUNDLE_ID="com.lgyz.wqfiles";           DISPLAY_NAME="WQ 文件" ;;
+    aio)        BUNDLE_ID="com.lgyz.wqfiles";           DISPLAY_NAME="MT 管理器（AIO）" ;;
     hotdog)     BUNDLE_ID="com.lgyz.mtfile.hotdog";      DISPLAY_NAME="MT 管理器（Hotd0g）" ;;
     sandbox)    BUNDLE_ID="com.lgyz.mtfile.sandbox";    DISPLAY_NAME="MT 管理器（沙盒版）" ;;
   esac

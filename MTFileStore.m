@@ -1,3 +1,4 @@
+#import "MTFileTypes.h"
 #import "MTFileStore.h"
 #import "MTRootFS.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -149,7 +150,27 @@ static NSString *LGRunTool(NSString *path, NSArray<NSString *> *args) {
             if (err) *err = nil;
             names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:err];
         }
-        if (!names) return nil;
+        if (!names) {
+            // iOS 26/27 的 worse_query 拿不到容器父目录（Data/Application、Shared/AppGroup 等）的访问权，
+            // WQ Files 的做法是从 LaunchServices 拿具体容器路径；这里同理，合成一层子目录供导航
+            NSArray<NSString *> *virt = MTWQContainerChildren(dir);
+            if (virt.count) {
+                if (err) *err = nil;
+                NSMutableArray<MTFileItem *> *out = [NSMutableArray arrayWithCapacity:virt.count];
+                for (NSString *p in virt) {
+                    MTFileItem *it = [MTFileItem new];
+                    it.path = p;
+                    it.name = p.lastPathComponent;
+                    it.isDirectory = YES;
+                    it.type = MTFileTypeFolder;
+                    NSDictionary *at = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:NULL];
+                    it.modDate = at.fileModificationDate;
+                    [out addObject:it];
+                }
+                return out;
+            }
+            return nil;
+        }
     }
     NSMutableArray *items = [NSMutableArray arrayWithCapacity:names.count];
     for (NSString *name in names) {
@@ -367,7 +388,7 @@ static void MTTryOwnerWrite(NSString *path) {
     if ([@[@"png",@"jpg",@"jpeg",@"gif",@"webp",@"bmp",@"heic",@"tiff"] containsObject:ext]) return MTFileTypeImage;
     if ([@[@"mp3",@"m4a",@"wav",@"aac",@"caf",@"flac"] containsObject:ext]) return MTFileTypeAudio;
     if ([@[@"mp4",@"mov",@"m4v",@"avi",@"mkv"] containsObject:ext]) return MTFileTypeVideo;
-    if ([@[@"zip",@"rar",@"7z",@"tar",@"gz",@"bz2",@"xz",@"deb",@"ipa"] containsObject:ext]) return MTFileTypeArchive;
+    if ([@[@"zip",@"rar",@"7z",@"tar",@"gz",@"bz2",@"xz",@"deb",@"ipa",@"tipa"] containsObject:ext]) return MTFileTypeArchive;
     if ([@[@"dylib",@"bin",@"exe",@"o"] containsObject:ext]) return MTFileTypeExecutable;
     return MTFileTypeOther;
 }

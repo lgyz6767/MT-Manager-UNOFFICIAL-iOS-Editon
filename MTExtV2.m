@@ -1,3 +1,4 @@
+#import "MTFileTypes.h"
 #import "MTExtV2.h"
 #import "MTExtSafety.h"
 #import "MTLuaRuntime.h"
@@ -299,7 +300,7 @@ static NSString *const kMTExtEditorOffKey = @"mt_ext_editor_off";
 + (NSString *)categoryForFormats:(NSArray *)formats {
     NSSet *img = [NSSet setWithArray:@[@"png", @"jpg", @"jpeg", @"gif", @"webp", @"heic", @"svg"]];
     NSSet *vid = [NSSet setWithArray:@[@"mp4", @"mov", @"m4v", @"mkv", @"avi"]];
-    NSSet *arc = [NSSet setWithArray:@[@"zip", @"7z", @"rar", @"tar", @"gz", @"apk", @"ipa"]];
+    NSSet *arc = [NSSet setWithArray:@[@"zip", @"7z", @"rar", @"tar", @"gz", @"apk", @"ipa", @"tipa"]];
     NSSet *code = [NSSet setWithArray:@[@"js", @"json", @"xml", @"html", @"css", @"sh", @"py", @"c", @"m", @"h", @"lua"]];
     for (NSString *f in formats) {
         NSString *x = [f lowercaseString];
@@ -813,7 +814,7 @@ static NSArray<NSDictionary *> *MTZipScanLocalHeaders(NSData *zip) {
 
 BOOL MTZipIsArchiveFile(NSString *path) {
     // IPA 是 zip 容器，但语义上是安装包，交给 IPA 详情处理，不当压缩包打开
-    if ([[path.pathExtension lowercaseString] isEqualToString:@"ipa"]) return NO;
+    if (MTIsIPAPath(path)) return NO;
     NSData *head = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:NULL];
     if (!head.length) head = [NSData dataWithContentsOfFile:path];
     if (head.length < 4) return NO;

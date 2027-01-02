@@ -1,3 +1,4 @@
+#import "MTFileTypes.h"
 #import "MTArchive.h"
 #import <UIKit/UIKit.h>
 #import "MTArchiveLA.h"
@@ -190,7 +191,7 @@ NSInteger MTArchiveEngine(void) {
 }
 
 BOOL MTArchiveIsArchive(NSString *path) {
-    if ([[path.pathExtension lowercaseString] isEqualToString:@"ipa"]) return NO;
+    if (MTIsIPAPath(path)) return NO;
     if (MTZipIsArchiveFile(path)) return YES;
     if (MT7zIsArchive(path)) return YES;
     return MTLAIsArchive(path);

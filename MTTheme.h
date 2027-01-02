@@ -25,6 +25,11 @@ typedef NS_ENUM(NSInteger, MTThemeMode) {
 + (UIColor *)fabColor;          // MT 品牌红 #EE2222（四主题统一，Phase2 FAB 用）
 + (UIColor *)listDividerColor;
 + (CGFloat)panelRadius;   // 面板圆角（设置项 mt_corner_radius）  // 文件列表行底细分割线（MT=#303030，其他主题沿用 separator）
++ (UIColor *)sheetCard;         // 浮层卡片底（侧栏账号面板等）
++ (UIColor *)sheetText;         // 浮层卡片主文字
++ (UIColor *)sheetIcon;         // 浮层卡片图标
++ (UIColor *)sheetChevron;      // 浮层卡片右侧箭头
++ (UIColor *)sheetSeparator;    // 浮层卡片行分隔线
 + (UIColor *)syncDimColor;      // 同步图标非同步方向箭头色（自定义）
 + (UIColor *)sidebarTopColor;   // 侧栏顶部栏色（自定义）
 + (CGFloat)uiScale;                // 全局 UI 缩放（DPI：自适应 / 自定义）

@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //
 //  Hotd0gShim.h
-//  hotd0g
+//  AirBeep
 //
-//  Created by Simon Münch on 7/24/26.
+//  Based on hotd0g by Simon Münch (lostfnm):
+//  https://github.com/lostfnm/hotd0g
 //
 
 /*
@@ -28,18 +30,108 @@
 
 #import <Foundation/Foundation.h>
 
-void hd_set_logger(void (^log)(NSString *line));
+/// The shim blocks on XPC replies, so it must be callable from the background
+/// queue the Swift transport uses, never from the main actor.
+#define HD_SWIFT_NONISOLATED __attribute__((swift_attr("nonisolated")))
 
-NSDictionary *hd_connect(void);
-NSDictionary *hd_grant(NSString *path);         // the bug: resolve a caller bookmark -> scope
+NS_ASSUME_NONNULL_BEGIN
 
-NSDictionary *hd_status(NSString *path);
-NSDictionary *hd_list(NSString *path);
-NSDictionary *hd_read(NSString *path, unsigned long long offset, unsigned long long maxBytes);
+typedef void (*HDLogCallback)(void * _Nullable context, const char * _Nullable message);
 
-NSDictionary *hd_identity(void);
+/// Receives the shim's diagnostic lines. Called from whichever thread is doing
+/// the work; the callback may be invoked concurrently with itself.
+HD_SWIFT_NONISOLATED
+void hd_set_logger(HDLogCallback _Nullable log);
 
-NSDictionary *hd_fid_grant(NSString *path);     // LocalStorage route, fid=<inode>
-NSDictionary *hd_photos_grant(NSString *path);  // PhotosFileProvider route, relative traversal
+/// Connects to `com.apple.siri.VoiceShortcuts.xpc`. Safe to call repeatedly;
+/// reuses the live connection when one is still valid.
+///
+/// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_connect(void);
+
+/// Grants the process sandbox access to `path` and everything beneath it.
+/// Paths under `/private/var/mobile/Library` use the LocalStorage
+/// `fid=<inode>` route; other paths use a plain bookmark.
+///
+/// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString,
+///            @"path": NSString (on success) }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_grant_path(NSString *path);
+
+/// Grants sandbox access to `path` through the PhotosFileProvider traversal
+/// route (needed for `/private/var/mobile/Container*` and `/private/var/mobile/Media`,
+/// where plain bookmark creation is rejected by the sandbox).
+///
+/// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString,
+///            @"path": NSString (resolved path) }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_photos_grant(NSString *path);
+
+/// Reads a whole file. Grants access to the parent directory first.
+///
+/// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString,
+///            @"data": NSData (on success), @"errnoValue": NSNumber }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_read_file(NSString *path);
+
+/// Writes a whole file in place. Grants access to the parent directory first.
+/// The caller is responsible for reading the file back to verify the write.
+///
+/// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString,
+///            @"errnoValue": NSNumber }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_write_file(NSString *path, NSData *data);
+
+/// Reads the file flags of `path` (grants access to the parent directory first).
+///
+/// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString,
+///            @"flags": NSNumber, @"locked": NSNumber (on success) }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_file_flags(NSString *path);
+
+/// Sets or clears only the user-immutable flag (UF_IMMUTABLE) of `path` and
+/// reads the flags back to confirm. A locked file rejects writes, deletion, and
+/// renaming until it is unlocked again.
+///
+/// Returns @{ @"ok": @YES/@NO, @"stage": NSString, @"detail": NSString,
+///            @"locked": NSNumber, @"errnoValue": NSNumber (on failure) }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_set_file_locked(NSString *path, BOOL locked);
+
+/// Reports the running signature: whether `com.apple.developer.siri` is present,
+/// the team identifier, the application identifier, and whether the embedded
+/// profile mentions the entitlement. Diagnostic only; never throws.
+///
+/// Returns @{ @"siriEntitlement": NSString (present/absent/unknown),
+///            @"teamIdentifier": NSString, @"applicationIdentifier": NSString,
+///            @"profilePresent": NSNumber, @"profileHasSiri": NSNumber,
+///            @"summary": NSString }.
+HD_SWIFT_NONISOLATED
+NSDictionary<NSString *, id> *hd_signing_info(void);
+
+/// Consumes an externally issued sandbox-extension token string (e.g. from
+/// YangJiiii/blobswap). Returns the kernel handle (>= 0) on success, or -1.
+HD_SWIFT_NONISOLATED
+int64_t hd_consume_token(NSString *token);
+
+/// Issues a transferable read-write sandbox-extension token for `path`.
+/// The process must already hold access to `path` (e.g. after a grant).
+/// Returns nil when the sandbox refuses to issue the extension.
+HD_SWIFT_NONISOLATED
+NSString * _Nullable hd_issue_token(NSString *path);
+
+/// Installs a bookmark the user picked (UIDocumentPicker, e.g. a folder under
+/// "On My iPhone") as the FileProvider carrier. Pass nil to fall back to the
+/// automatic CloudDocs lookup. Needed from iOS 18 on, where the forged
+/// Photos/LocalStorage routes refuse to resolve without a carrier.
+HD_SWIFT_NONISOLATED
+void hd_set_carrier_bookmark(NSData * _Nullable bookmark);
+
+/// YES when a carrier (user-picked or automatic) is available.
+HD_SWIFT_NONISOLATED
+BOOL hd_carrier_ready(void);
+
+NS_ASSUME_NONNULL_END
 
 #endif /* Hotd0gShim_h */

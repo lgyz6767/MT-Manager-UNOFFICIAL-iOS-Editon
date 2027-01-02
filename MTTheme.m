@@ -58,7 +58,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeGlass: return [self c:0.96 g:0.97 b:0.98 a:0.62];  // 半透明浅色
-        case MTThemeModeLight: return [self c:0.965 g:0.969 b:0.973 a:1.0]; // #F6F7F8
+        case MTThemeModeLight: return [self c:0.933 g:0.933 b:0.945 a:1.0]; // #EEEEF1 浅灰页底
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:0.118 g:0.118 b:0.118 a:1.0]; // #1E1E1E
         default:               return [self c:0.070 g:0.078 b:0.094 a:1.0]; // #12141B
@@ -69,7 +69,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeGlass: return [self c:1.0 g:1.0 b:1.0 a:0.0];      // 透明（露出模糊层）
-        case MTThemeModeLight: return [self c:1.0 g:1.0 b:1.0 a:1.0];
+        case MTThemeModeLight: return [self c:1.0 g:1.0 b:1.0 a:1.0];       // 纯白卡片
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:0.149 g:0.149 b:0.149 a:1.0]; // #262626
         default:               return [self c:0.086 g:0.094 b:0.114 a:1.0]; // #16181D
@@ -80,7 +80,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     if (cc) return cc;
     switch ([self mode]) {
         case MTThemeModeGlass: return [self c:1.0 g:1.0 b:1.0 a:0.0];      // 透明
-        case MTThemeModeLight: return [self c:1.0 g:1.0 b:1.0 a:1.0];
+        case MTThemeModeLight: return [self c:1.0 g:1.0 b:1.0 a:1.0];       // 纯白卡片
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:0.165 g:0.165 b:0.165 a:1.0]; // #2A2A2A
         default:               return [self c:0.110 g:0.122 b:0.149 a:1.0]; // #1C1F26
@@ -90,7 +90,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"cellSelected"];
     if (cc) return cc;
     switch ([self mode]) {
-        case MTThemeModeLight: return [self c:0.878 g:0.937 b:0.984 a:1.0]; // 浅蓝
+        case MTThemeModeLight: return [self c:0.831 g:0.910 b:1.0 a:1.0]; // #D4E8FF 官方浅蓝选中
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:0.220 g:0.220 b:0.220 a:1.0];
         default:               return [self c:0.180 g:0.220 b:0.290 a:1.0];
@@ -100,7 +100,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"separator"];
     if (cc) return cc;
     switch ([self mode]) {
-        case MTThemeModeLight: return [self c:0.0 g:0.0 b:0.0 a:0.08];
+        case MTThemeModeLight: return [self c:0.0 g:0.0 b:0.0 a:0.12];
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:0.320 g:0.320 b:0.320 a:0.55]; // 半透明分割线
         default:               return [self c:0.200 g:0.220 b:0.260 a:0.35];
@@ -110,7 +110,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"text"];
     if (cc) return cc;
     switch ([self mode]) {
-        case MTThemeModeLight: return [self c:0.106 g:0.114 b:0.133 a:1.0]; // #1B1D22
+        case MTThemeModeLight: return [self c:0.110 g:0.110 b:0.118 a:1.0]; // #1C1C1E
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:1.0 g:1.0 b:1.0 a:1.0]; // 纯白
         default:               return [self c:0.902 g:0.910 b:0.922 a:1.0]; // #E6E8EB
@@ -120,7 +120,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"textDim"];
     if (cc) return cc;
     switch ([self mode]) {
-        case MTThemeModeLight: return [self c:0.541 g:0.557 b:0.588 a:1.0]; // #8A8E96
+        case MTThemeModeLight: return [self c:0.557 g:0.557 b:0.576 a:1.0]; // #8E8E93
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:0.62 g:0.62 b:0.62 a:1.0]; // #9E9E9E
         default:               return [self c:0.560 g:0.590 b:0.640 a:1.0];
@@ -130,7 +130,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"accent"];
     if (cc) return cc;
     switch ([self mode]) {
-        case MTThemeModeLight: return [self c:0.184 g:0.498 b:0.878 a:1.0]; // #2F7FE0
+        case MTThemeModeLight: return [self c:0.122 g:0.435 b:0.922 a:1.0]; // #1F6FEB
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:1.0 g:1.0 b:1.0 a:1.0]; // 纯白 accent
         default:               return [self c:0.300 g:0.620 b:0.910 a:1.0]; // #4C9EE8
@@ -140,7 +140,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"accentDim"];
     if (cc) return cc;
     switch ([self mode]) {
-        case MTThemeModeLight: return [self c:0.835 g:0.902 b:0.980 a:1.0]; // 浅蓝
+        case MTThemeModeLight: return [self c:0.878 g:0.925 b:0.996 a:1.0]; // 浅蓝底
         case MTThemeModeMT:
         case MTThemeModeMTBlack: return [self c:0.35 g:0.35 b:0.35 a:1.0]; // 中缝色
         default:               return [self c:0.180 g:0.400 b:0.620 a:1.0];
@@ -164,13 +164,46 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"listDivider"];
     if (cc) return cc;
     if ([self mode] == MTThemeModeMT || [self mode] == MTThemeModeMTBlack) return [self c:0.188 g:0.188 b:0.188 a:1.0]; // #303030
+    if ([self mode] == MTThemeModeLight) return [self c:0.898 g:0.898 b:0.910 a:1.0]; // #E5E5E8 全宽细线
     return [self separator];
 }
 + (UIColor *)syncDimColor {   // 同步主文件夹图标：非同步方向箭头（自定义主题可调）
     UIColor *cc = [self custom:@"syncDim"];
     if (cc) return cc;
+    if ([self mode] == MTThemeModeLight) return [self c:0.72 g:0.72 b:0.74 a:1.0];
     return [self c:0.45 g:0.45 b:0.45 a:1.0];
 }
+// 浮层卡片（侧栏账号面板一类自绘弹层）：深色主题是深灰卡，浅色主题是白卡
++ (UIColor *)sheetCard {
+    UIColor *cc = [self custom:@"sheetCard"];
+    if (cc) return cc;
+    switch ([self mode]) {
+        case MTThemeModeGlass:   return [self c:1.0 g:1.0 b:1.0 a:0.55];
+        case MTThemeModeLight:   return [self c:1.0 g:1.0 b:1.0 a:1.0];
+        default:                 return [self c:0.165 g:0.165 b:0.165 a:1.0];   // #2A2A2A
+    }
+}
++ (UIColor *)sheetText {
+    UIColor *cc = [self custom:@"sheetText"];
+    if (cc) return cc;
+    return [self mode] == MTThemeModeLight ? [self c:0.110 g:0.110 b:0.118 a:1.0] : [self c:0.92 g:0.92 b:0.92 a:1.0];
+}
++ (UIColor *)sheetIcon {
+    UIColor *cc = [self custom:@"sheetIcon"];
+    if (cc) return cc;
+    return [self mode] == MTThemeModeLight ? [self c:0.243 g:0.243 b:0.255 a:1.0] : [self c:0.88 g:0.88 b:0.88 a:1.0];
+}
++ (UIColor *)sheetChevron {
+    UIColor *cc = [self custom:@"sheetChevron"];
+    if (cc) return cc;
+    return [self mode] == MTThemeModeLight ? [self c:0.76 g:0.76 b:0.78 a:1.0] : [self c:0.52 g:0.52 b:0.52 a:1.0];
+}
++ (UIColor *)sheetSeparator {
+    UIColor *cc = [self custom:@"sheetSeparator"];
+    if (cc) return cc;
+    return [self mode] == MTThemeModeLight ? [self c:0.0 g:0.0 b:0.0 a:0.08] : [self c:1.0 g:1.0 b:1.0 a:0.08];
+}
+
 + (UIColor *)sidebarTopColor {   // 侧栏顶部栏：默认 30,30,30 (#1E1E1E)，自定义主题可单独覆盖
     UIColor *cc = [self custom:@"sidebarTop"];
     if (cc) return cc;
@@ -180,11 +213,13 @@ static NSDictionary *MTMTBlackPreset(void) {
     UIColor *cc = [self custom:@"folderIcon"];
     if (cc) return cc;
     if ([self mode] == MTThemeModeMT || [self mode] == MTThemeModeMTBlack) return [self c:0.039 g:0.039 b:0.039 a:1.0]; // #0A0A0A
+    if ([self mode] == MTThemeModeLight) return [self c:0.243 g:0.243 b:0.255 a:1.0]; // #3E3E41 官方深灰文件夹底
     return [self c:0.145 g:0.145 b:0.145 a:1.0]; // #252525 黑色圆角方底
 }
 + (UIColor *)fileIconColor {
     UIColor *cc = [self custom:@"fileIcon"];
     if (cc) return cc;
+    if ([self mode] == MTThemeModeLight) return [self c:0.678 g:0.678 b:0.702 a:1.0]; // #ADADB3 浅色下文件灰底
     return [self c:0.620 g:0.620 b:0.620 a:1.0]; // #9E9E9E 灰色圆角方底
 }
 + (UIColor *)folderGlyphColor {
@@ -201,6 +236,7 @@ static NSDictionary *MTMTBlackPreset(void) {
     // MT 原版：浅色主题顶栏/底栏是深色（黑），深色主题同背景
     switch ([self mode]) {
         case MTThemeModeLight:
+            return [self c:0.169 g:0.169 b:0.169 a:1.0]; // #2B2B2B 官方深灰顶栏
         case MTThemeModeGlass:
             return [self c:0.075 g:0.075 b:0.078 a:1.0]; // #131314 近黑
         case MTThemeModeMT:
@@ -213,6 +249,7 @@ static NSDictionary *MTMTBlackPreset(void) {
 + (UIColor *)bottomBarColor {
     UIColor *cc = [self custom:@"bottomBar"];
     if (cc) return cc;
+    if ([self mode] == MTThemeModeLight) return [self c:1.0 g:1.0 b:1.0 a:1.0];  // 官方浅色底栏是白底
     return [self bg];
 }
 

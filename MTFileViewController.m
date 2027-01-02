@@ -1,3 +1,4 @@
+#import "MTFileTypes.h"
 #import "MTFileViewController.h"
 #import "MTRootFS.h"
 #import "MTCrashLog.h"
@@ -25,6 +26,10 @@
 #import "MTAudioPlayerController.h"
 #import "MTFileVectorIcon.h"
 #import "MTFileStore.h"
+#import "MTConflictSheet.h"
+
+// 移动/复制时同名冲突的处理策略：-1 表示逐项询问
+static const NSInteger MTConflictAskOverwrite = -1;
 #import "MTTheme.h"
 #import "MTTutorial.h"
 #import "MTIconScale.h"
@@ -1429,6 +1434,17 @@ static NSInteger MTMaxBuildInVersions(NSArray *versions) {
     return max;
 }
 
+// 把 build 号翻成「1.2.3」这种可读版本名，找不到就用 build 号兜底
+- (NSString *)versionNameForBuild:(NSInteger)build inVersions:(NSArray *)versions {
+    for (NSDictionary *v in versions) {
+        if (![v isKindOfClass:[NSDictionary class]]) continue;
+        if ([[v[@"build"] description] integerValue] != build) continue;
+        NSString *name = v[@"version"];
+        if ([name isKindOfClass:[NSString class]] && name.length) return name;
+    }
+    return [NSString stringWithFormat:@"1.0.0-%ld", (long)build];
+}
+
 // 组装“落后多个版本”的更新说明：按 build 升序，每个版本一行
 - (NSString *)updateBodyForVersions:(NSArray *)versions localBuild:(NSInteger)local remote:(NSInteger)remote {
     NSMutableArray *missed = [NSMutableArray array];
@@ -1491,10 +1507,10 @@ static NSInteger MTMaxBuildInVersions(NSArray *versions) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (remote > local && remote > ignored) {
                 NSString *body = [ws updateBodyForVersions:versions localBuild:local remote:remote];
-                [ws showUpdatePanelTitle:[NSString stringWithFormat:@"发现新版本 1.0.0-%ld", (long)remote]
+                [ws showUpdatePanelTitle:[NSString stringWithFormat:@"发现新版本 %@", [ws versionNameForBuild:remote inVersions:versions]]
                                     body:body remoteBuild:remote];
             } else if (!silent) {
-                [ws toast:[NSString stringWithFormat:@"当前已是最新版本（1.0.0-%ld）", (long)local]];
+                [ws toast:[NSString stringWithFormat:@"当前已是最新版本（%@）", [[NSBundle mainBundle] infoDictionary][@"CFBundleShortVersionString"] ?: @"1.2.3"]];
             }
         });
     });
@@ -1520,7 +1536,8 @@ static NSInteger MTMaxBuildInVersions(NSArray *versions) {
     NSInteger major = parts.count > 0 ? [parts[0] integerValue] : 1;
     NSInteger minor = parts.count > 1 ? [parts[1] integerValue] : 0;
     NSInteger patch = parts.count > 2 ? [parts[2] integerValue] : 0;
-    NSInteger nb = major * 100000 + minor * 1000 + patch * 10 + b;
+    // 与历史 version.json 对齐：1.2.0-40 → 102040、1.2.1 → 102100，即 patch 占百位
+    NSInteger nb = major * 100000 + minor * 1000 + patch * 100 + b;
     if (nb > 0) return nb;
     // 兜底：读包内 version.json 的 latest（与打包版本一致），避免 Info.plist 异常时显示 0
     NSString *latestStr = [[self bundledVersionJSON][@"latest"] description];
@@ -1836,7 +1853,7 @@ static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake((W - w) / 2.0,
                                                            MAX(40, (H - cardH) / 2.0 - H * 0.02),
                                                            w, cardH)];
-    card.backgroundColor = [UIColor colorWithRed:0.165 green:0.165 blue:0.165 alpha:1.0];
+    card.backgroundColor = [MTTheme sheetCard];
     card.layer.cornerRadius = 8;
     card.clipsToBounds = YES;
     UIView *banner = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, headerH)];
@@ -1901,7 +1918,7 @@ static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
     UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(textX, blockY, w - textX - 16, nameH)];
     name.text = @"MT 管理器";
     name.font = [UIFont systemFontOfSize:titleFs weight:UIFontWeightMedium];
-    name.textColor = [UIColor colorWithWhite:0.96 alpha:1.0];
+    name.textColor = [UIColor colorWithWhite:0.96 alpha:1.0];  // 横幅是深色渐变图，两种主题都白字
     [banner addSubview:name];
 
     NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
@@ -1910,7 +1927,7 @@ static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
     UILabel *ver = [[UILabel alloc] initWithFrame:CGRectMake(textX, CGRectGetMaxY(name.frame) + textGap, w - textX - 16, verH)];
     ver.text = [NSString stringWithFormat:@"%@ (%@)", shortVer, buildVer];
     ver.font = [UIFont systemFontOfSize:w * 0.052];
-    ver.textColor = [UIColor colorWithWhite:0.78 alpha:1.0];
+    ver.textColor = [UIColor colorWithWhite:0.78 alpha:1.0];  // 同上
     [banner addSubview:ver];
 
     UILabel *root = [[UILabel alloc] initWithFrame:CGRectMake(w - w * 0.18 - 12, w * 0.022, w * 0.18, w * 0.045)];
@@ -1943,24 +1960,24 @@ static NSString *const MTInfoPanelPathKey = @"MTInfoPanelPath";
         UIImageView *ic = [[UIImageView alloc] initWithFrame:CGRectMake(glyphX, (rowH - glyphS) / 2.0, glyphS, glyphS)];
         UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:glyphS weight:UIImageSymbolWeightRegular];
         ic.image = [UIImage systemImageNamed:r[0] withConfiguration:cfg];
-        ic.tintColor = [UIColor colorWithWhite:0.88 alpha:1.0];
+        ic.tintColor = [MTTheme sheetIcon];
         ic.contentMode = UIViewContentModeScaleAspectFit;
         [row addSubview:ic];
 
         UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(labelX, 0, w - labelX - w * 0.10, rowH)];
         lb.text = r[1];
         lb.font = [UIFont systemFontOfSize:labelFs];
-        lb.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+        lb.textColor = [MTTheme sheetText];
         [row addSubview:lb];
 
         UIImageView *chev = [[UIImageView alloc] initWithFrame:CGRectMake(w - w * 0.044 - w * 0.025, (rowH - w * 0.032) / 2.0, w * 0.032, w * 0.032)];
         chev.image = [UIImage systemImageNamed:@"chevron.right" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:w * 0.030 weight:UIImageSymbolWeightMedium]];
-        chev.tintColor = [UIColor colorWithWhite:0.52 alpha:1.0];
+        chev.tintColor = [MTTheme sheetChevron];
         chev.contentMode = UIViewContentModeScaleAspectFit;
         [row addSubview:chev];
 
         UIView *line = [[UIView alloc] initWithFrame:CGRectMake(labelX, rowH - 0.5, w - labelX, 0.5)];
-        line.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08];
+        line.backgroundColor = [MTTheme sheetSeparator];
         [row addSubview:line];
 
         UIButton *hit = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -3416,25 +3433,211 @@ static NSString *MTUniquePath(NSString *path) {
         });
         return;
     }
-    NSMutableArray *done = [NSMutableArray array];
-    for (MTFileItem *it in items) {
-        if ([it.path hasPrefix:dstDir] && [it.path length] > [dstDir length] &&
-            [[it.path substringToIndex:[dstDir length] + 1] isEqualToString:[dstDir stringByAppendingString:@"/"]]) {
-            [self alert:@"无法操作" message:@"不能把文件夹复制/移动到它自己内部。"];
-            continue;
+    [self runTransferItems:items index:0 moving:moving dstDir:dstDir pane:pane dst:dst
+                    policy:MTConflictAskOverwrite done:[NSMutableArray array] skipped:0];
+}
+
+// policy：-1 = 遇到冲突就问；其余为「对后面所有冲突都按下这个决策」
+// skipped 用可变字典计数，合并递归时能一路累加
+- (void)runTransferItems:(NSArray<MTFileItem *> *)items index:(NSUInteger)i moving:(BOOL)moving
+                  dstDir:(NSString *)dstDir pane:(MTFilePaneView *)pane dst:(MTFilePaneView *)dst
+                  policy:(NSInteger)policy done:(NSMutableArray *)done skipped:(NSUInteger)skipped {
+    if (i >= items.count) {
+        [pane reloadData];
+        [dst reloadData];
+        if (done.count || skipped) {
+            NSMutableString *msg = [NSMutableString stringWithFormat:@"%@了 %lu 项 → %@",
+                                    moving ? @"移动" : @"复制", (unsigned long)done.count, dstDir];
+            if (skipped) [msg appendFormat:@"\n跳过 %lu 项同名文件", (unsigned long)skipped];
+            [self alert:@"完成" message:msg];
         }
-        NSString *dstPath = [MTFileStore uniqueDestinationPathForSource:it.path inDirectory:dstDir];
+        return;
+    }
+    MTFileItem *it = items[i];
+    // 只有「目标目录＝源文件夹本身」或「目标在源文件夹内部」才非法；
+    // 同一父目录里复制自己（dstDir 等于源所在目录）是合法操作，靠冲突询问改名
+    NSString *srcCanon = [it.path stringByStandardizingPath];
+    NSString *dstCanon = [dstDir stringByStandardizingPath];
+    BOOL intoSelf = [dstCanon isEqualToString:srcCanon] ||
+        [[dstCanon stringByAppendingString:@"/"] hasPrefix:[srcCanon stringByAppendingString:@"/"]];
+    if (intoSelf) {
+        [self alert:@"无法操作" message:@"不能把文件夹复制/移动到它自己内部。"];
+        [self runTransferItems:items index:i + 1 moving:moving dstDir:dstDir pane:pane dst:dst
+                        policy:policy done:done skipped:skipped];
+        return;
+    }
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *plain = [dstDir stringByAppendingPathComponent:it.name];
+    BOOL dstIsDir = NO, srcIsDir = NO;
+    BOOL clash = [fm fileExistsAtPath:plain isDirectory:&dstIsDir] && ![plain isEqualToString:it.path];
+    [fm fileExistsAtPath:it.path isDirectory:&srcIsDir];
+    BOOL canMerge = clash && dstIsDir && srcIsDir;
+
+    NSInteger eff = policy;
+    if (eff == MTConflictMerge && !canMerge) eff = MTConflictRename;   // 文件 vs 文件没得合并
+
+    if (!clash || eff == MTConflictRename) {
+        NSString *dstPath = clash ? [MTFileStore uniqueDestinationPathForSource:it.path inDirectory:dstDir] : plain;
         NSError *err = nil;
         BOOL ok = moving ? [MTFileStore moveItemAtPath:it.path toPath:dstPath error:&err]
                          : [MTFileStore copyItemAtPath:it.path toPath:dstPath error:&err];
         if (ok) [done addObject:it.name];
         else if (err) [self alert:moving ? @"移动失败" : @"复制失败" message:err.localizedDescription];
+        [self runTransferItems:items index:i + 1 moving:moving dstDir:dstDir pane:pane dst:dst
+                        policy:policy done:done skipped:skipped];
+        return;
     }
-    if (done.count) {
-        [self alert:@"完成" message:[NSString stringWithFormat:@"%@了 %lu 项 → %@", moving ? @"移动" : @"复制", (unsigned long)done.count, dstDir]];
+
+    if (eff == MTConflictSkip) {
+        [self runTransferItems:items index:i + 1 moving:moving dstDir:dstDir pane:pane dst:dst
+                        policy:policy done:done skipped:skipped + 1];
+        return;
     }
-    [pane reloadData];
-    [dst reloadData];
+
+    if (eff == MTConflictReplace) {
+        [fm removeItemAtPath:plain error:NULL];
+        // 删掉后重跑当前项（此时不再冲突）；policy 保持，后面照样替换
+        [self runTransferItems:items index:i moving:moving dstDir:dstDir pane:pane dst:dst
+                        policy:policy done:done skipped:skipped];
+        return;
+    }
+
+    if (eff == MTConflictMerge) {
+        // 「对后面所有冲突都合并」：内层也直接合并到底，文件冲突自动改名
+        [self mergeDirectory:it.path intoDirectory:plain moving:moving policy:MTConflictMerge
+                        done:done skipped:skipped
+                    finished:^{
+            [self runTransferItems:items index:i + 1 moving:moving dstDir:dstDir pane:pane dst:dst
+                            policy:policy done:done skipped:skipped];
+        }];
+        return;
+    }
+
+    __weak typeof(self) ws = self;
+    [MTConflictSheet askForName:it.name inFolder:dstDir isDir:dstIsDir canMerge:canMerge
+                 remainingCount:items.count - i
+                       decision:^(MTConflictDecision decision, BOOL applyToAll) {
+        typeof(self) sf = ws;
+        if (!sf) return;
+        if (decision == MTConflictCancel) {
+            [sf alert:@"已取消" message:[NSString stringWithFormat:@"已%@ %lu 项，其余未处理。",
+                                        moving ? @"移动" : @"复制", (unsigned long)done.count]];
+            [pane reloadData];
+            [dst reloadData];
+            return;
+        }
+        if (decision == MTConflictMerge) {
+            NSInteger next = applyToAll ? MTConflictMerge : MTConflictAskOverwrite;
+            [sf mergeDirectory:it.path intoDirectory:plain moving:moving policy:MTConflictAskOverwrite
+                          done:done skipped:skipped
+                      finished:^{
+                [sf runTransferItems:items index:i + 1 moving:moving dstDir:dstDir pane:pane dst:dst
+                              policy:next done:done skipped:skipped];
+            }];
+            return;
+        }
+        if (decision == MTConflictReplace) {
+            [[NSFileManager defaultManager] removeItemAtPath:plain error:NULL];
+        }
+        NSInteger next = applyToAll ? decision : MTConflictAskOverwrite;
+        [sf runTransferItems:items index:i moving:moving dstDir:dstDir pane:pane dst:dst
+                      policy:next done:done skipped:skipped];
+    }];
+}
+
+#pragma mark - 文件夹合并
+
+// 把 srcDir 的内容合并进已存在的 dstDir：同名文件夹递归合并，同名文件按 policy 处理（-1 逐项问）
+- (void)mergeDirectory:(NSString *)srcDir intoDirectory:(NSString *)dstDir moving:(BOOL)moving
+                policy:(NSInteger)policy done:(NSMutableArray *)done skipped:(NSUInteger)skipped
+              finished:(void (^)(void))finished {
+    NSArray<NSString *> *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:srcDir error:NULL];
+    if (!names) names = @[];
+    [self mergeNames:names index:0 srcDir:srcDir dstDir:dstDir moving:moving policy:policy
+                done:done skipped:skipped finished:finished];
+}
+
+- (void)mergeNames:(NSArray<NSString *> *)names index:(NSUInteger)i srcDir:(NSString *)srcDir
+            dstDir:(NSString *)dstDir moving:(BOOL)moving policy:(NSInteger)policy
+              done:(NSMutableArray *)done skipped:(NSUInteger)skipped
+          finished:(void (^)(void))finished {
+    if (i >= names.count) {
+        // 合并完，源文件夹若还在（move 且全合并了）删掉空壳
+        if (moving) {
+            NSArray *left = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:srcDir error:NULL];
+            if (left.count == 0) [[NSFileManager defaultManager] removeItemAtPath:srcDir error:NULL];
+        }
+        if (finished) finished();
+        return;
+    }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *name = names[i];
+    NSString *src = [srcDir stringByAppendingPathComponent:name];
+    NSString *dst = [dstDir stringByAppendingPathComponent:name];
+    BOOL exists = [fm fileExistsAtPath:dst];
+    BOOL dstIsDir = NO, srcIsDir = NO;
+    [fm fileExistsAtPath:dst isDirectory:&dstIsDir];
+    [fm fileExistsAtPath:src isDirectory:&srcIsDir];
+    BOOL canMerge = exists && dstIsDir && srcIsDir;
+    NSInteger eff = policy;
+    if (eff == MTConflictMerge && !canMerge) eff = MTConflictRename;
+
+    void (^next)(NSInteger) = ^(NSInteger nextPolicy) {
+        [self mergeNames:names index:i + 1 srcDir:srcDir dstDir:dstDir moving:moving policy:nextPolicy
+                    done:done skipped:skipped finished:finished];
+    };
+
+    if (!exists || eff == MTConflictRename) {
+        NSString *target = exists ? [MTFileStore uniqueDestinationPathForSource:src inDirectory:dstDir] : dst;
+        NSError *err = nil;
+        BOOL ok = moving ? [MTFileStore moveItemAtPath:src toPath:target error:&err]
+                         : [MTFileStore copyItemAtPath:src toPath:target error:&err];
+        if (ok) [done addObject:name];
+        next(policy);
+        return;
+    }
+    if (eff == MTConflictSkip) {
+        next(policy);
+        return;
+    }
+    if (eff == MTConflictReplace) {
+        [fm removeItemAtPath:dst error:NULL];
+        NSError *err = nil;
+        BOOL ok = moving ? [MTFileStore moveItemAtPath:src toPath:dst error:&err]
+                         : [MTFileStore copyItemAtPath:src toPath:dst error:&err];
+        if (ok) [done addObject:name];
+        next(policy);
+        return;
+    }
+    if (eff == MTConflictMerge) {
+        [self mergeDirectory:src intoDirectory:dst moving:moving policy:MTConflictAskOverwrite
+                        done:done skipped:skipped finished:^{ next(policy); }];
+        return;
+    }
+
+    __weak typeof(self) ws = self;
+    [MTConflictSheet askForName:name inFolder:dstDir isDir:dstIsDir canMerge:canMerge
+                 remainingCount:names.count - i
+                       decision:^(MTConflictDecision decision, BOOL applyToAll) {
+        typeof(self) sf = ws;
+        if (!sf) return;
+        if (decision == MTConflictCancel) {
+            if (finished) finished();
+            return;
+        }
+        NSInteger p = applyToAll ? decision : MTConflictAskOverwrite;
+        if (decision == MTConflictReplace) {
+            [[NSFileManager defaultManager] removeItemAtPath:dst error:NULL];
+        }
+        if (decision == MTConflictMerge) {
+            [sf mergeDirectory:src intoDirectory:dst moving:moving policy:MTConflictAskOverwrite
+                          done:done skipped:skipped finished:^{ next(p); }];
+        } else {
+            [sf mergeNames:names index:i srcDir:srcDir dstDir:dstDir moving:moving policy:p
+                      done:done skipped:skipped finished:finished];
+        }
+    }];
 }
 
 #pragma mark - MTFilePaneViewDelegate
@@ -3454,7 +3657,7 @@ static NSString *MTUniquePath(NSString *path) {
     if ([MTExtV2Store isExtensionZip:item.path]) { [self promptInstallExtension:item.path]; return; }
     UIViewController *extEditor = [MTExtV2Store editorForPath:item.path];
     if (extEditor) { [self presentEditor:extEditor]; return; }
-    if ([item.path.pathExtension.lowercaseString isEqualToString:@"ipa"]) {
+    if (MTIsIPAPath(item.path)) {   // ipa / tipa（TrollStore 生态的签名包）走同一套安装包入口
         [self showIPAInfo:item.path];
         return;
     }

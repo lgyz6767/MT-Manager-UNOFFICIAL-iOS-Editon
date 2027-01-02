@@ -148,7 +148,7 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
     return YES;
 }
 
-@interface MTInstalledAppsVC () <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
+@interface MTInstalledAppsVC () <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate, UIDocumentPickerDelegate>
 @end
 @implementation MTInstalledAppsVC {
     NSInteger _tab;
@@ -328,6 +328,7 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
 - (void)topMoreTapped {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"已安装应用" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     [ac addAction:[UIAlertAction actionWithTitle:@"hotd0g 诊断" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self showHotd0gDiag]; }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"选择 hotd0g 授权文件夹" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self pickHotd0gCarrier]; }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"刷新列表" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [self reloadApps]; }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"用户应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { _tab = 0; [self tabChanged]; }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"系统应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { _tab = 1; [self tabChanged]; }]];
@@ -335,6 +336,41 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
     ac.popoverPresentationController.sourceView = _topBar;
     ac.popoverPresentationController.sourceRect = [_topBar viewWithTag:7004].frame;
     [self presentViewController:ac animated:YES completion:nil];
+}
+
+// iOS 18+ 起 hotter 的 Photos/LocalStorage 路线需要 FileProvider carrier：
+// 自动只能找到 iCloud Drive，没有的话就让用户挑一个「我的 iPhone」下的文件夹当 carrier
+- (void)pickHotd0gCarrier {
+    UIDocumentPickerViewController *p =
+        [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.folder"]
+                                                               inMode:UIDocumentPickerModeOpen];
+    p.delegate = self;
+    p.allowsMultipleSelection = NO;
+    [self presentViewController:p animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url) return;
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSError *err = nil;
+    NSData *bm = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:&err];
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    if (!bm.length) {
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"授权失败"
+                                                                    message:err.localizedDescription ?: @"这个文件夹拿不到书签"
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+        [ac addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:ac animated:YES completion:nil];
+        return;
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:bm forKey:@"mt_hd_carrier"];
+    MTHotdSetCarrierBookmark(bm);
+    UIAlertController *ok = [UIAlertController alertControllerWithTitle:@"已设置授权文件夹"
+                                                                 message:[NSString stringWithFormat:@"%@\n\n已作为 hotd0g 的 carrier 保存，重新进一次目录就会用上。", url.lastPathComponent]
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+    [ok addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:ok animated:YES completion:nil];
 }
 
 - (void)showHotd0gDiag {
@@ -531,10 +567,15 @@ static BOOL MTWriteIPAArchive(NSString *appDir, NSString *zipPath) {
     NSString *root = @"/var/mobile/Containers/Data/Application";
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableDictionary *map = [NSMutableDictionary dictionary];
-    for (NSString *uuid in [fm contentsOfDirectoryAtPath:root error:NULL] ?: @[]) {
-        NSString *dir = [root stringByAppendingPathComponent:uuid];
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    for (NSString *uuid in [fm contentsOfDirectoryAtPath:root error:NULL] ?: @[])
+        [dirs addObject:[root stringByAppendingPathComponent:uuid]];
+    // iOS 26/27 worse_query 列不出容器父目录 → 用 LaunchServices 给出的具体容器路径
+    if (!dirs.count) [dirs addObjectsFromArray:MTWQContainerChildren(root) ?: @[]];
+    for (NSString *dir in dirs) {
         NSString *meta = [dir stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
         NSDictionary *m = [NSDictionary dictionaryWithContentsOfFile:meta];
+        if (!m && MTWQGrant(dir)) m = [NSDictionary dictionaryWithContentsOfFile:meta];
         NSString *bid = m[@"MCMMetadataIdentifier"];
         if ([bid isKindOfClass:NSString.class] && bid.length) map[bid] = dir;
     }
